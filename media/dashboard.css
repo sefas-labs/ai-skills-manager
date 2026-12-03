@@ -538,3 +538,5 @@ details.merges[open] > summary { margin-bottom: 8px; }
 .audit-finding.sev-row-warning { border-left: 3px solid var(--warn); padding-left: 8px; }
 .audit-context td { vertical-align: top; }
 .cfg-mcp.dim { opacity: 0.6; }
+.audit .cfg-main > .btn:not(.link) { margin-left: auto; }
+.audit h2 .count, .config h2 .count { margin-left: 6px; }

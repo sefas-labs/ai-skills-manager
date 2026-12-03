@@ -415,7 +415,7 @@ Estas funciones salieron de usar la extensión a diario (18–19 oct 2026):
 - Reinstalar un VSIX sin recargar la ventana deja el dashboard nuevo hablando con el host viejo. Causó dos "bugs" que no lo eran y motivó el id de build y el canal de log **AI Skills**.
 - Los e2e arrancan un editor limpio, así que no ven ese caso; los smoke y jsdom sí lo cubren.
 
-### C.9 Estado de implementación (v0.3, 19-oct-2026)
+### C.9 Estado de implementación (v0.5.0, 3-dic-2026)
 
 **Implementado:**
 - **Inventario:**
@@ -433,14 +433,26 @@ Estas funciones salieron de usar la extensión a diario (18–19 oct 2026):
   - on/off con el mecanismo de cada uno;
   - pestaña Map de cobertura;
   - pestaña Config: instrucciones (también anidadas), reglas, subagentes y custom agents, comandos y prompt files, y MCP; crear y borrar archivos desde plantillas, añadir, editar (nombre, comando y argumentos o URL) y quitar servidores MCP, on/off en Codex;
-  - pestaña Commands para Cursor, Codex y Copilot (0.5.0): skills y archivos de comandos o prompts de cada uno, con la sintaxis de su doc (`src/core/agent-commands.ts`, verificado el 3-dic-2026). Los choques de nombre se marcan, porque ninguna de las tres docs dice cuál gana.
+  - pestaña Commands para Cursor, Codex y Copilot (0.5.0): skills y archivos de comandos o prompts de cada uno, con la sintaxis de su doc (`src/core/agent-commands.ts`, verificado el 3-dic-2026). Los choques de nombre se marcan, porque ninguna de las tres docs dice cuál gana;
+  - hooks de los cuatro agentes en Config, solo lectura (`src/core/hooks.ts`). Docs del 3-dic-2026:
+    - ✅ code.claude.com/docs/en/hooks;
+    - ✅ cursor.com/docs/agent/hooks, que redirige a docs.grok.com/build/agents-window/hooks;
+    - ✅ learn.chatgpt.com/docs/hooks; ⚠️ la lista de rutas de Codex sale de un resumen de la página;
+    - ✅ code.visualstudio.com/docs/copilot/customization/hooks (Preview) y docs.github.com/en/copilot/reference/hooks-reference.
+- **Pestaña Audit (0.5.0)** — todo de solo lectura salvo lo que pasa por los modales existentes:
+  - revisión de seguridad multi-agente (`src/core/audit.ts`): `curl|sh`, secretos en comandos, `npx`/`uvx` sin versión, `http://` remoto, scripts en skills, `bin/` de plugins, y la revisión de instalación sobre cada SKILL.md. Una frase de inyección entre comillas cuenta como ejemplo (info);
+  - antes/después (`src/core/snapshot.ts`): foto en `globalStorage/snapshot.json`; deshacer lo añadido (skills, reglas, subagentes, comandos, entradas MCP) con los mismos modales y backup;
+  - coste de contexto por agente (`src/core/context-cost.ts`), caracteres / 4. Límites documentados (3-dic-2026): Claude Code, lista de skills hasta el 1% del contexto y 1.536 caracteres por descripción; Codex, hasta el 2% (8.000 caracteres si no se sabe) y `AGENTS.md` hasta 32 KiB; Copilot y Cursor, sin límite documentado;
+  - inventario de plugins de Claude Code (`src/core/plugin-inventory.ts`): carpetas por defecto ✅ plugins-reference (3-dic-2026); las claves `agents`/`hooks`/`mcpServers` de `plugin.json` se señalan, no se leen;
+  - un solo origen (`src/core/unify.ts`): skills del proyecto a `.agents/skills` con enlace relativo en `.claude/skills` para Claude Code. Reutiliza `planTransfer`/`executeTransfer` (staging, backup, lock). No crea enlaces en Windows.
+- **CLI (0.5.0):** `ai-skills-manager check | snapshot` (`src/cli.ts` → `dist/cli.js`, incluido en el VSIX). `--project-only` para CI, `--fail-on`, `--baseline` con rutas portables, y `--json`. El nombre `ai-skills-manager` está ocupado en npm.
 - **Claude Code** (publicado en 0.3.0, 2-dic-2026):
   - Team builder: pestaña Team, skill `/team` y seis agentes en `templates/team/`, modo agent-team. Lee `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` sin editar los settings;
   - pestaña Commands: cada `/comando` del workspace con las reglas de nombres y precedencia de la doc (`src/core/commands.ts`). Los plugins con sus comandos están en `src/core/plugin-commands.ts`, y los skills de plugins que encuentra el inventario (también los sincronizados de claude.ai) se suman como `/plugin:skill`;
   - *Remove all identical duplicates…*: quita copias idénticas o las cambia por un enlace (`src/core/dedupe.ts`).
 - **Calidad:**
-  - 163 tests unitarios y de integración;
-  - 22 smoke: activación, webview en jsdom (todas las pestañas, también Commands por agente y Team) y 5 flujos completos con modales (incluido editar un MCP);
+  - 188 tests unitarios y de integración;
+  - 28 smoke: activación, webview en jsdom (todas las pestañas, también Commands por agente, Team, Audit y hooks), 7 flujos completos con modales (editar un MCP, foto y deshacer, un solo origen) y la CLI como proceso;
   - publicación desde un tag con Trusted Publishing (`.github/workflows/publish.yml`);
   - e2e en el editor real;
   - CI en Linux y macOS.
@@ -458,6 +470,8 @@ Estas funciones salieron de usar la extensión a diario (18–19 oct 2026):
 - Team builder: una ejecución real de `/team` (subagentes y `--live`), y los modales de la pestaña Team en el editor.
 - Pestaña Commands en el editor real: *Copy*, *Open* y *Details*, y las vistas de Cursor, Codex y Copilot con datos reales.
 - Config → MCP → editar, en el editor real (cuadros prellenados y modal antes/después).
+- Pestaña Audit en el editor real: foto → instalar un plugin → deshacer; *Move…* (un solo origen); *Copy as Markdown*. Hooks en Config con datos reales.
+- La receta de GitHub Actions del README en un repo real (probada desde un clon limpio en local).
 - La primera publicación con `publish.yml`: requiere crear antes las políticas de Trusted Publishing en el Marketplace y en Open VSX (README → *Publish*).
 - Revisar la vista en alto contraste y en paneles de menos de 500 px.
 - Probar un proxy con autenticación.
@@ -483,6 +497,7 @@ Prioridad = impacto × demanda ÷ dificultad.
 | **0.4.0** | Une la rama `feat/v0.3` (oct-2026, nunca publicada): agentes y editor, arreglos, merge y elegir copia, Map, rediseño, catálogo, plugins, enterprise, carpetas de categoría de Cursor, on/off por agente, Config (lectura y edición) | ✅ implementado; falta la prueba manual de C.9 y publicar |
 | 0.4.0 (adelantado) | Editar MCP con backup (añadir, quitar, on/off en Codex); prompt files y custom agents de Copilot; `CLAUDE.md` / `AGENTS.md` anidados; skills de Cursor (integrados y plugins locales) y plugins sincronizados de claude.ai; crear y borrar reglas, subagentes, comandos y prompts desde plantillas | ✅ implementado y con tests; falta la prueba manual |
 | **0.5.0** | Commands para Cursor, Codex y Copilot; editar un servidor MCP; publicación desde un tag con Trusted Publishing; dependencias al día | ✅ implementado; falta la prueba manual y la primera publicación con el workflow |
+| 0.5.0 (ampliada) | Lo planeado para 0.6–0.8 entra en 0.5.0: hooks, pestaña Audit (seguridad, antes/después, coste de contexto, plugins, un solo origen), CLI para CI, posicionamiento | ✅ implementado y con tests; falta la prueba manual |
 | 0.6 (MCP) | Comprobar si un servidor MCP responde: solo HTTP y con acción explícita (lanzar un servidor stdio es ejecutar código de terceros, y no se hará); on/off donde se documente | Por decidir |
 | 0.7 | Catálogo: más fuentes (skills.sh si ofrece API), puntuación de calidad, detalle previo a instalar | Integrar en vez de duplicar |
-| Luego | GitLab y Bitbucket, l10n (es/en), núcleo como CLI | |
+| Luego | GitLab y Bitbucket, l10n (es/en), CLI en npm (con scope, p. ej. `@sefas-labs/…`) y GitHub Action propia | |

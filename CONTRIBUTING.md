@@ -17,6 +17,16 @@ npm run typecheck    # tsc with @types/vscode
 npm run screenshots  # regenerates docs/images/ from demo data (headless Chrome)
 ```
 
+The build also produces the command line, `dist/cli.js` (source `src/cli.ts`, pure Node like `src/core`):
+
+```bash
+node dist/cli.js check --project-only            # review this repository
+node dist/cli.js snapshot --project-only --out /tmp/base.json
+node dist/cli.js check --project-only --baseline /tmp/base.json
+```
+
+Its tests are `test/integration/cli.test.ts` (in-process) and `test/smoke/cli.test.mjs` (the built file run as a process).
+
 ## Run in VS Code
 
 1. Open this folder in VS Code.

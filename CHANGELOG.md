@@ -2,6 +2,47 @@
 
 ## 0.5.0 — 2026-12-03
 
+### New: Audit tab
+
+- **Security review** of everything the four agents load: MCP servers, hooks, skills and Claude Code plugins. It flags:
+  - commands that download a script and run it (`curl … | sh`, `irm … | iex`);
+  - secrets written into a command or URL (masked);
+  - `npx`/`uvx`/`pnpm dlx` packages without a pinned version;
+  - plain `http://` to another machine;
+  - scripts inside skills, and programs a plugin adds to Claude Code's PATH;
+  - the install review on every installed SKILL.md (hidden characters, override text, download-and-run).
+
+  **Copy as Markdown** for an issue or a pull request.
+- **Before / after:** take a snapshot, install a plugin, a harness or a setup script, then see what was added, removed or changed: skills, subagents, commands, rules, instruction files, MCP servers, hooks and plugins. Added skills, files and MCP entries can be undone through the usual confirmation, with a backup.
+- **Loaded before you type:** a rough per-agent estimate (characters / 4) of the skill list and the instruction files and rules loaded at launch, next to the documented limits. Docs checked on 3 Dec 2026.
+- **Claude Code plugins:** each plugin's skills, commands, subagents, hooks, MCP servers and `bin/` programs in one card.
+- **One source of truth:** moves project skills to `.agents/skills` and leaves a relative link in `.claude/skills` for Claude Code, behind a modal, with the originals in the backup folder.
+- Command `AI Skills: Open Audit`.
+
+### New: hooks in the Config tab
+
+- **Read-only list** of hooks for all four agents, with the command each one runs. Docs checked on 3 Dec 2026:
+  - **Claude Code:** settings files, managed settings, skill frontmatter; plugin hooks are listed in the Audit tab.
+  - **Cursor:** `.cursor/hooks.json`, `~/.cursor/hooks.json` and the enterprise file.
+  - **Codex:** `hooks.json` and `[hooks]` in `config.toml`.
+  - **Copilot:** `.github/hooks/*.json`, `.github/copilot/settings*.json`, `~/.copilot/hooks` and the project's `.claude/settings*.json`.
+- **Secrets:** commands are masked like MCP arguments.
+
+### New: command line
+
+- **`ai-skills-manager check`** runs the Audit review in a terminal or in CI.
+  - Prints Markdown, or JSON with `--json`.
+  - `--fail-on` sets the exit code.
+  - `--project-only` skips your home folder and plugins.
+- **Baselines:** `ai-skills-manager snapshot` saves a baseline with paths relative to the project. `check --baseline` then fails when a pull request adds, removes or changes a skill, hook or MCP server.
+- **Packaging:** shipped in the VSIX as `dist/cli.js`. It is not on npm.
+
+### Changed
+
+- **Positioning:** the README and the Marketplace description now say what the extension is: see and control what your AI agents load, across four agents, without running any of it.
+- **Install review:** an injection phrase in quotes ("ignore previous instructions") is now reported as an example (info) instead of high risk. Skills that warn against prompt injection quote it.
+- **MCP:** the inventory records how many arguments were masked as secrets.
+
 ### New: Commands for Cursor, Codex and Copilot
 
 - **Agent picker:** the **Commands** tab now has one view per agent. Each view shows what you type to run a skill or a saved prompt in that agent. Docs were checked on 3 Dec 2026:

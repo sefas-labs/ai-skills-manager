@@ -56,6 +56,10 @@ exports.run = async function run() {
     check('dashboard webview runs under CSP and sends ready', await waitFor(() => api.dashboardReady()));
     await sleep(1500);
     check('dashboard renders without errors', !api.dashboardError(), api.dashboardError());
+    await vscode.commands.executeCommand('skillsManager.openAudit');
+    await sleep(2500);
+    check('audit tab (review, snapshot, context, plugins) renders without errors', !api.dashboardError(), api.dashboardError());
+    await vscode.commands.executeCommand('skillsManager.openDashboard');
 
     await vscode.commands.executeCommand('skillsManager.checkUpdates');
     const byName = (n) => api.service.current.skills.find((s) => s.name === n);
