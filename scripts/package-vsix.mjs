@@ -8,9 +8,10 @@
 //   node scripts/build.mjs --production && node scripts/package-vsix.mjs
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 const include = [
@@ -24,6 +25,15 @@ const include = [
   ['media/icon.svg', 'extension/media/icon.svg'],
   ['media/icon.png', 'extension/media/icon.png'],
 ];
+// The bundled /team skill and agents that the Team tab installs.
+const addTree = (relDir) => {
+  for (const name of fs.readdirSync(path.join(root, relDir)).sort()) {
+    const rel = `${relDir}/${name}`;
+    if (fs.statSync(path.join(root, rel)).isDirectory()) addTree(rel);
+    else include.push([rel, `extension/${rel}`]);
+  }
+};
+addTree('templates');
 for (const [src] of include) {
   if (!fs.existsSync(path.join(root, src))) {
     console.error(`Missing ${src}. Run "node scripts/build.mjs --production" first.`);

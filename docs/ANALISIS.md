@@ -392,7 +392,20 @@ Fuentes: [Claude Code](https://code.claude.com/docs/en/skills) · [Cursor](https
   - copiar/mover;
   - monorepos (carpetas padre y anidadas);
   - lectura de los skills sincronizados de claude.ai en su estructura real.
-- 57 tests unitarios y de integración, 1 smoke test y un e2e en el editor real (`npm run test:e2e`).
+- Team builder (Claude Code, sin publicar):
+  - pestaña Team: tablero por fases; roles con agente, modelo y skills; `team.json` guardado con confirmación y backup;
+  - skill `/team` y seis agentes en `templates/team/`, instalables desde la pestaña (nunca reemplaza un agente existente);
+  - modo agent-team (experimental): lee `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` de los settings de Claude Code sin editarlos.
+- Pestaña Commands (Claude Code, sin publicar). Lista cada `/comando` que se puede escribir en el workspace, con las reglas de nombres y precedencia de la doc de Claude Code (`src/core/commands.ts`):
+  - tus skills;
+  - los archivos de `.claude/commands`;
+  - los plugins activos (`installed_plugins.json`, `enabledPlugins` y `plugin.json`; en `src/core/plugins.ts`);
+  - las skills sincronizadas de claude.ai.
+
+  Solo lectura.
+- 96 tests unitarios y de integración, 23 del Team builder y 16 de la pestaña Commands.
+- 1 smoke test. Incluye guardar el equipo, instalar la skill y los agentes, y la pestaña Commands: comandos, plugins y abrir solo archivos de la lista.
+- Un e2e en el editor real (`npm run test:e2e`).
 - Empaquetado VSIX: con `vsce` (52 KB) y sin dependencias.
 
 **Probado en real (18-oct-2026):**
@@ -412,15 +425,32 @@ Fuentes: [Claude Code](https://code.claude.com/docs/en/skills) · [Cursor](https
   - comprobación de actualizaciones contra GitHub real (al día y desactualizado) con el indicador en el árbol;
   - monorepo (raíz del repo y `.cursor/skills` anidado).
 - *VSIX 0.2.0* instalado en Cursor y VS Code con `--install-extension`, en perfiles aislados.
+- *Pestaña Commands contra un `~/.claude` real (2-dic-2026):* se comparó con las skills que cargó una sesión de Claude Code en el mismo workspace.
+  - Los 63 comandos que Claude puede invocar coinciden uno a uno: 6 skills personales, 41 de los plugins `agent-skills` y `ui-ux-pro-max` (32 skills y 9 comandos) y 16 sincronizadas.
+  - Hay uno más, `/improve-and-review`. Tiene `disable-model-invocation`, por eso Claude Code no se lo muestra al modelo.
 
 **Pendiente de prueba manual** (requiere clics; no automatizable con `--extensionTestsPath` sin simular modales):
 - Recorrer a mano el flujo de instalación del dashboard (pasos 2–3 y modales), *Update…* (modal y *Compare Files…*), *Copy or Move to…* y *Remove…* en ambos editores.
 - Comprobar que un skill instalado en `~/.cursor/skills` aparece en **Cursor Settings → Rules & Skills** y desaparece al quitarlo.
 - Revisión visual del dashboard en temas claro, oscuro y alto contraste con las nuevas píldoras (*update*) y filas (*nested*, *parent folder*).
 - Proxy con autenticación o con inspección TLS corporativa.
+- Team builder:
+  - una ejecución real de `/team` en Claude Code, en modo subagentes y con `--live`. La ejecución la hace Claude siguiendo el skill, así que no tiene test automático;
+  - la pestaña Team en el editor real: modales de guardar e instalar, temas claro, oscuro y alto contraste. El webview solo se revisó en Chrome headless con datos simulados, y el flujo de guardar e instalar, en el smoke test.
+- Pestaña Commands en el editor real: *Copy*, *Open* y *Details*, y temas claro y alto contraste. Por ahora:
+  - el webview se revisó en Chrome headless, con los datos reales más casos sintéticos (comando tapado, nombre reservado, skill solo para Claude, plugin apagado);
+  - el host se probó en el smoke test.
 
 **Parcial:**
-- No se escanean los skills de **plugins** (Claude/Cursor), la ruta enterprise de Claude Code (`/etc/claude-code/.claude/skills`, etc.) ni los skills aportados por extensiones de VS Code (`chatSkills`).
+- El inventario (pestaña Skills) no incluye:
+  - los skills de **plugins** (Claude/Cursor). La pestaña Commands sí lista los de Claude Code, en solo lectura;
+  - la ruta enterprise de Claude Code (`/etc/claude-code/.claude/skills`, etc.);
+  - los skills aportados por extensiones de VS Code (`chatSkills`).
+- Pestaña Commands:
+  - solo cubre Claude Code;
+  - no lee los managed settings ni `--plugin-dir`, ni los prompts de MCP;
+  - `~/.claude/commands` se lista pero no figura en la doc actual ❓;
+  - en los plugins, las subcarpetas de `commands/` no se recorren, porque la doc no dice cómo se nombran.
 - Cursor recorre cada carpeta de skills de forma recursiva; aquí solo el primer nivel.
 - Duplicados entre un skill local y uno sincronizado: Claude Code los separa (`/anthropic-skills:<name>`), pero aquí se avisa igualmente si Cursor o Copilot ven ambos (❓ no se sabe si leen `synced/`).
 - Árboles truncados por GitHub en repos enormes: la instalación avisa; la comprobación de actualizaciones sí recorre nivel a nivel.
@@ -439,10 +469,12 @@ Prioridad = impacto × demanda ÷ dificultad.
 | **0.2** | ✅ **Actualizaciones**: tree SHA guardado vs. remoto, diff de archivos y actualización con backup. Procedencia de `gh skill` | Alto | Baja | Implementado |
 | 0.2 | ✅ Copiar o mover entre carpetas con vista previa de visibilidad | Alto | Baja | Implementado |
 | 0.2 | ✅ Monorepos: carpetas padre y anidadas según la doc de cada agente | Medio | Media | Implementado |
-| 0.2.x | Skills de plugins (solo lectura), ruta enterprise de Claude Code, recorrido recursivo de Cursor | Medio | Media | Verificar rutas exactas antes de implementar |
+| Sin publicar | ✅ **Team builder (Claude Code)**: pestaña Team, skill `/team` (brief → diseño → desarrollo → pruebas → revisión, con gates), seis agentes y modo agent-team | Alto | Media | Implementado. La ejecución de `/team` la hace Claude: no tiene test automático |
+| Sin publicar | ✅ **Pestaña Commands (Claude Code)**: cada `/comando` del workspace (skills, `.claude/commands`, plugins activos, claude.ai) con qué gana en cada choque de nombres | Medio | Media | Implementado. Siguiente paso posible: Cursor, Codex y Copilot (sus comandos y cómo invocan las skills, por verificar en su doc) |
+| 0.2.x | Skills de plugins (solo lectura) en el inventario, ruta enterprise de Claude Code, recorrido recursivo de Cursor | Medio | Media | Claude Code: ya se leen para la pestaña Commands (`src/core/plugins.ts`). Verificar rutas exactas del resto antes de implementar |
 | 0.2.x | Notas: `gh skill update` como alternativa en el modal de actualización; leer `~/.agents/.skill-lock.json` solo como pista (es ambiguo por nombre) | Bajo | Baja | |
 | **0.3** | **Habilitar/deshabilitar** por agente: Claude `skillOverrides` (settings.json), Codex `[[skills.config]] enabled=false` (config.toml). En Cursor y Copilot solo se ofrece `disable-model-invocation`, avisando de que **edita el skill**. | Medio | Media | Necesita escribir JSON/TOML con backup |
 | **0.4** | **MCP (solo lectura primero)**: inventario y duplicados entre agentes, secretos **redactados**. Rutas ❓ *por verificar contra la doc oficial antes de implementar*: Claude Code `.mcp.json` / `~/.claude.json`; Cursor `.cursor/mcp.json` / `~/.cursor/mcp.json`; VS Code `.vscode/mcp.json`; Codex `~/.codex/config.toml` `[mcp_servers]`. Después: añadir, editar y eliminar con backup. Comprobación de disponibilidad solo con acción explícita (lanza procesos). | Alto | Alta | Es el área de más riesgo: los MCP ejecutan procesos |
-| **0.5** | Agentes, reglas y comandos: `.claude/agents`, `.claude/commands`, `.cursor/rules`, `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, mostrados por separado (son entidades distintas) | Medio | Media | Rutas por verificar |
+| **0.5** | Agentes, reglas y comandos: `.claude/agents`, `.claude/commands`, `.cursor/rules`, `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, mostrados por separado (son entidades distintas) | Medio | Media | Rutas por verificar. `.claude/agents` ya se lee e instala para el Team builder; `.claude/commands` se lee para la pestaña Commands |
 | 0.6 | Descubrimiento: búsqueda en GitHub y/o skills.sh. Migrar el webview a React + Vite en este punto | Medio | Media | Competir aquí aporta poco; integrar en vez de duplicar |
 | Luego | GitLab/Bitbucket, l10n (es/en), exponer el núcleo como CLI | Bajo–medio | Media | |

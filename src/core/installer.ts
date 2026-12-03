@@ -453,7 +453,8 @@ export async function commitInstall(plans: InstallPlan[], overwrite: boolean, de
  */
 export async function placeStaged(opts: {
   stagingDir: string;
-  location: ResolvedLocation;
+  /** Only the folder is needed; the team builder passes `{ path }` for skills folders it doesn't scan. */
+  location: Pick<ResolvedLocation, 'path'>;
   targetDir: string;
   exists: boolean;
   backupRoot: string;

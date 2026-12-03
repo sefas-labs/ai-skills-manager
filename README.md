@@ -28,6 +28,8 @@ Screenshots are in `docs/images/`.
 - **Provenance:** records the repository, ref, commit and tree SHA of everything it installs. It also reads the provenance that `gh skill install` writes into `SKILL.md`.
 - **Updates:** *Check for Updates* compares the installed tree SHA with the remote one (2 API calls per repository and branch). *Update…* first shows the added, modified and removed files, your local edits and the security review, then replaces the folder and keeps a backup.
 - **Copy or move** between folders (global ↔ workspace, `.claude/skills` ↔ `.agents/skills`): before writing, shows which agents gain and lose the skill.
+- **Team builder (Claude Code):** a **Team** tab to assemble your workflow visually (an architect, a principal developer, QA, reviewers…) and the `/team` skill that runs it. See [Team builder](#team-builder-claude-code).
+- **Slash commands (Claude Code):** a **Commands** tab lists every `/command` you can type in Claude Code in this workspace: your skills, `.claude/commands` files, enabled plugins and skills synced from claude.ai. When two share a name, it shows which one wins. See [Slash commands](#slash-commands-claude-code).
 - Side bar, dashboard, light/dark/high-contrast themes, Workspace Trust.
 
 ## Security model
@@ -65,6 +67,57 @@ Screenshots are in `docs/images/`.
 | `skillsManager.scanNestedFolders` | Skills folders nested inside the workspace (default: on; max depth 6, skips `node_modules` and build folders) |
 | `skillsManager.checkForUpdatesOnStartup` | Check for updates on startup, at most every 12 hours (default: off) |
 
+## Team builder (Claude Code)
+
+Run a request through your own team: each phase of the workflow (brief → design → develop → test → review) is done by the Claude Code subagent that plays that role, the roles hand work to each other through files, and the run stops for your approval at the gates.
+
+| Piece | What it is | Where |
+|---|---|---|
+| Roles | Claude Code subagents: prompt, tools, model and color of each role | `.claude/agents/` or `~/.claude/agents/` |
+| Your team | Which roles exist, which phase each one works in, which are switched off | `.claude/team.json` (project) or `~/.claude/team.json` (all projects) |
+| The workflow | The `/team` skill: runs the phases, delegates, stops at the gates | `.claude/skills/team/` or `~/.claude/skills/team/` |
+
+**Team tab** (*AI Skills: Open Team Builder*, or the organization icon in the side bar):
+
+- one column per phase and one card per role: switch roles on and off, change the agent, model and skills of a role, move it to another phase, add roles and custom phases, mark the phases that stop for approval;
+- **Save team…** writes `team.json` after a confirmation, keeping the previous file as a backup;
+- **Setup**: installs the `/team` skill and the six bundled agents (architect, principal-dev, qa-engineer, code-reviewer, security-reviewer, ux-designer). It never replaces an agent file you already have;
+- shows whether Claude Code agent teams are enabled for **live mode**, and copies the settings snippet. It never edits Claude Code's settings files.
+
+In Claude Code:
+
+```text
+/team show                      see the team
+/team add coupon codes to cart  run the workflow
+/team --live <request>          run it as an agent team (experimental)
+```
+
+- **Subagents mode** (default): each role is a subagent that reports back to the lead.
+- **Agent-team mode** (`"mode": "agent-team"` or `--live`): each role is a teammate you can watch and talk to. It needs `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, costs more tokens, and Claude Code's docs recommend subagents for sequential work.
+
+The `team.json` format is documented in [templates/team/skill/team-format.md](templates/team/skill/team-format.md).
+
+## Slash commands (Claude Code)
+
+The **Commands** tab (*AI Skills: Open Slash Commands*) lists what you can type after `/` in Claude Code in this workspace. It applies the naming rules from [Claude Code's skills docs](https://code.claude.com/docs/en/skills):
+
+| Source | You type | Read from |
+|---|---|---|
+| Your skills | `/name`. A personal skill wins over a project one with the same name | `~/.claude/skills`, `.claude/skills` (plus parent and nested folders) |
+| Command files | `/name`, or `/folder:name` in a sub-folder. A skill with the same name wins | `.claude/commands`, and `~/.claude/commands` ❓ (not in the current docs) |
+| Enabled plugins | `/plugin:name` | `~/.claude/plugins/installed_plugins.json`, `enabledPlugins` in your settings files, each plugin's `plugin.json` |
+| Synced from claude.ai | `/anthropic-skills:name`, and `/name` while no other command uses it | `~/.claude/skills/synced` |
+
+- **Each command** shows its description and argument hint. It's marked when only you can run it (`disable-model-invocation`), and when another command takes its name. **Copy** puts the command on the clipboard; **Open** opens its file.
+- **Cards** show:
+  - the installed plugins, whether each one is on, and which settings file decides;
+  - skills only Claude uses (`user-invocable: false`);
+  - skills other agents load but Claude Code doesn't.
+- **Not listed:**
+  - built-in commands and bundled skills (`/help`, `/compact`…), see [Claude Code's commands](https://code.claude.com/docs/en/commands);
+  - MCP prompts;
+  - anything enabled only through managed settings.
+
 ## Development
 
 Requirements: Node 18+ and VS Code 1.90+.
@@ -72,7 +125,7 @@ Requirements: Node 18+ and VS Code 1.90+.
 ```bash
 npm install
 npm run build        # esbuild → dist/
-npm test             # 57 unit + integration tests (Node test runner, simulated GitHub)
+npm test             # 96 unit + integration tests (Node test runner, simulated GitHub)
 npm run test:smoke   # loads dist/extension.js against a simulated vscode API
 npm run test:e2e     # runs the extension inside real VS Code (temporary profile, local proxy, real GitHub)
 node test/e2e/run.mjs /Applications/Cursor.app/Contents/MacOS/Cursor   # same, in Cursor
@@ -114,12 +167,20 @@ Publishing to the Marketplace requires `vsce publish` with a real publisher (cha
 
 ## Known limitations (v0.2)
 
-- Doesn't show skills from plugins (Claude/Cursor), Claude Code's enterprise path, or skills contributed by VS Code extensions.
+- The skill inventory doesn't include:
+  - skills from plugins (Claude/Cursor). The Commands tab does list Claude Code plugins, read-only;
+  - Claude Code's enterprise path;
+  - skills contributed by VS Code extensions.
+- The Commands tab:
+  - covers Claude Code only;
+  - doesn't read managed settings or `--plugin-dir`;
+  - doesn't walk sub-folders of a plugin's `commands/`, since Claude Code's docs don't say how they are named.
 - Cursor walks each skills folder recursively (`skills/<group>/<skill>/SKILL.md`); this extension only reads the first level.
 - GitHub only (no GitLab or Bitbucket). In huge repositories the file tree may come back truncated.
 - The install, update, copy/move and uninstall dialogs have no automated test in the real editor (they need clicks): see *Pendiente de prueba manual* in `docs/ANALISIS.md`.
 - The proxy was verified with `http.proxy` in VS Code 1.140 and Cursor 3.25.9 (based on VS Code 1.128). In older VS Code versions, `fetch` may not honor it.
-- No enable/disable yet, and no management of MCP servers, agents or rules: see the roadmap in `docs/ANALISIS.md`.
+- No enable/disable yet, and no management of MCP servers or rules. Agents are only read and installed for the team builder (Claude Code): see the roadmap in `docs/ANALISIS.md`.
+- Team builder: the `/team` run itself is Claude following the skill's instructions; the extension can't test it. The Team tab uses the first workspace folder, doesn't list plugin agents (type `plugin:agent` by hand), and doesn't see `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` when it's set in a shell or in managed settings.
 
 Full market, product and architecture analysis (in Spanish): `docs/ANALISIS.md`.
 

@@ -1,7 +1,7 @@
 /* Dashboard webview. Vanilla TypeScript + DOM, no framework: every value from
  * the host is inserted with textContent, never innerHTML. */
 import type { Finding } from '../core/inspector';
-import type { Issue, ResolvedLocation } from '../core/types';
+import type { ResolvedLocation } from '../core/types';
 import type {
   HostToWebview,
   ViewCandidate,
@@ -12,11 +12,14 @@ import type {
   ViewState,
   WebviewToHost,
 } from '../shared/protocol';
+import { commandCount, commandsView, onCommandsState, refreshCommands } from './commands';
+import { button, chip, h, issueList, sevIcon } from './dom';
+import { onTeamSaved, onTeamState, refreshTeam, teamView } from './team';
 
 declare function acquireVsCodeApi(): { postMessage(m: unknown): void; getState(): unknown; setState(s: unknown): void };
 const api = acquireVsCodeApi();
 
-type Tab = 'overview' | 'skills' | 'install';
+type Tab = 'overview' | 'skills' | 'commands' | 'install' | 'team';
 interface Persisted {
   tab: Tab;
   q: string;
@@ -44,52 +47,12 @@ const install = {
 
 const save = () => api.setState(persisted);
 const send = (m: WebviewToHost) => api.postMessage(m);
-
-// ---------- tiny DOM helper ----------
-type Child = Node | string | number | null | undefined | false | Child[];
-type Props = Record<string, unknown> | null;
-
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Props, ...children: Child[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (props) {
-    for (const [k, v] of Object.entries(props)) {
-      if (v === undefined || v === null || v === false) continue;
-      if (k === 'class') el.className = String(v);
-      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
-      else if (k === 'value') (el as HTMLInputElement).value = String(v);
-      else if (k === 'checked') (el as HTMLInputElement).checked = !!v;
-      else if (k === 'disabled') (el as HTMLButtonElement).disabled = !!v;
-      else el.setAttribute(k, v === true ? '' : String(v));
-    }
-  }
-  add(el, children);
-  return el;
-}
-function add(el: Node, children: Child[]): void {
-  for (const c of children) {
-    if (c === null || c === undefined || c === false) continue;
-    if (Array.isArray(c)) add(el, c);
-    else el.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
-  }
-}
+const teamHost = { send, render: () => render(), busy };
+const commandsHost = { send, render: () => render(), showSkill: (skillId: string) => showSkillFromAnotherTab(skillId) };
 
 const providerName = (id: string) => state?.providers.find((p) => p.id === id)?.displayName ?? (id === 'custom' ? 'Custom' : id);
 const fmtBytes = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const problems = (s: ViewSkill) => s.issues.filter((i) => i.severity !== 'info');
-
-function chip(text: string, kind = '', title?: string) {
-  return h('span', { class: `chip ${kind}`, title }, text);
-}
-
-function sevIcon(sev: string) {
-  const map: Record<string, string> = { error: '●', high: '●', warning: '▲', info: 'ℹ' };
-  return h('span', { class: `sev sev-${sev}`, 'aria-label': sev }, map[sev] ?? '•');
-}
-
-function issueList(issues: Issue[]) {
-  if (!issues.length) return h('p', { class: 'muted' }, 'No problems found.');
-  return h('ul', { class: 'issues' }, issues.map((i) => h('li', null, sevIcon(i.severity), h('span', null, i.message))));
-}
 
 function findingList(findings: Finding[]) {
   if (!findings.length) return h('p', { class: 'ok' }, 'No findings from the automatic checks. Still review the content before installing.');
@@ -114,10 +77,6 @@ function findingList(findings: Finding[]) {
         ),
       ),
   );
-}
-
-function button(label: string, onClick: () => void, opts: { kind?: 'primary' | 'secondary' | 'danger' | 'link'; disabled?: boolean; title?: string } = {}) {
-  return h('button', { class: `btn ${opts.kind ?? 'secondary'}`, onClick, disabled: opts.disabled, title: opts.title, type: 'button' }, label);
 }
 
 // ---------- shell ----------
@@ -176,7 +135,15 @@ function header() {
     'header',
     { class: 'top' },
     h('div', { class: 'brand' }, h('div', { class: 'logo', 'aria-hidden': 'true' }), h('div', null, h('h1', null, 'AI Skills'), h('p', { class: 'muted small' }, state ? `${total} skill${total === 1 ? '' : 's'} · scanned ${scanned}` : 'Scanning…'))),
-    h('nav', { class: 'tabs', role: 'tablist' }, tab('overview', 'Overview'), tab('skills', `Skills${state ? ` (${total})` : ''}`), tab('install', 'Install from GitHub')),
+    h(
+      'nav',
+      { class: 'tabs', role: 'tablist' },
+      tab('overview', 'Overview'),
+      tab('skills', `Skills${state ? ` (${total})` : ''}`),
+      tab('commands', commandsTabLabel()),
+      tab('install', 'Install from GitHub'),
+      tab('team', 'Team'),
+    ),
     h('button', { class: `btn icon ${busy.has('refresh') ? 'spin' : ''}`, title: 'Rescan skill folders', 'aria-label': 'Refresh', onClick: () => send({ type: 'refresh' }) }, '↻'),
   );
 }
@@ -184,7 +151,9 @@ function header() {
 function body(): Node {
   if (!state) return h('div', { class: 'empty' }, h('p', null, 'Scanning skill folders…'));
   if (persisted.tab === 'skills') return skillsView();
+  if (persisted.tab === 'commands') return commandsView(commandsHost);
   if (persisted.tab === 'install') return installView();
+  if (persisted.tab === 'team') return teamView(teamHost);
   return overview();
 }
 
@@ -249,6 +218,15 @@ function overview(): Node {
     h('div', { class: 'stats' }, stat(s.skills.length, 'skills found'), stat(ws, 'in this workspace'), stat(gl, 'global / admin'), stat(withProblems, 'with problems', withProblems ? 'warn' : '', withProblems ? goProblems : undefined), stat(dupes, 'duplicate names', dupes ? 'warn' : '')),
     h('section', { class: 'panel' }, h('h2', null, 'Which agent loads which folder'), h('p', { class: 'muted small' }, 'Based on each provider’s official documentation. A skill is available to an agent only if it sits in a folder that agent reads.'), h('div', { class: 'scroll-x' }, matrix)),
     h('h2', null, 'Agents'),
+    dupes
+      ? h(
+          'section',
+          { class: 'panel' },
+          h('h2', null, 'Duplicates'),
+          h('p', { class: 'muted small' }, `${dupes} skill name(s) are loaded twice by the same agent. Identical copies can be removed, or replaced with a link when another agent still needs that folder. You review every change first; nothing is deleted (it goes to the backup folder).`),
+          button(busy.has('dedupe') ? 'Working…' : 'Remove duplicates…', () => send({ type: 'removeDuplicates' }), { disabled: busy.has('dedupe') }),
+        )
+      : null,
     providerCards,
     problemSkills.length
       ? h(
@@ -301,6 +279,18 @@ function selectSkill(id: string) {
   requestedDetail = undefined;
   save();
   render();
+}
+
+/** Opens a skill in the Skills tab, clearing the filters so it is in the list. */
+function showSkillFromAnotherTab(id: string) {
+  persisted.q = '';
+  persisted.provider = persisted.scope = persisted.status = 'all';
+  selectSkill(id);
+}
+
+function commandsTabLabel(): string {
+  const count = commandCount();
+  return count === undefined ? 'Commands' : `Commands (${count})`;
 }
 
 function filtered(): ViewSkill[] {
@@ -685,6 +675,18 @@ window.addEventListener('message', (ev: MessageEvent<HostToWebview>) => {
       if (detail) requestedDetail = undefined;
       detail = detail && state.skills.some((x) => x.id === detail!.id) ? detail : null;
       if (persisted.selected && !state.skills.some((s) => s.id === persisted.selected)) persisted.selected = undefined;
+      // A rescan can mean new agents or skills on disk; the team and commands tabs re-read their side.
+      if (persisted.tab === 'team') refreshTeam(teamHost);
+      if (persisted.tab === 'commands') refreshCommands(commandsHost);
+      break;
+    case 'commands':
+      onCommandsState(m.commands);
+      break;
+    case 'team':
+      onTeamState(m.team);
+      break;
+    case 'teamSaved':
+      onTeamSaved();
       break;
     case 'focus':
       if (m.tab) persisted.tab = m.tab;

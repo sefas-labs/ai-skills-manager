@@ -140,6 +140,10 @@ async function readSkill(
         visibleTo: [],
       };
     }
+  } else {
+    // The skills folder itself may be a link (e.g. .claude/skills → .agents/skills):
+    // resolve it so the same physical folder is never reported as two skills.
+    realDir = await fs.realpath(entryPath).catch(() => entryPath);
   }
   const st = await statOrNull(realDir);
   if (!st || !st.isDirectory()) return 'not-a-skill';

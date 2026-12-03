@@ -62,6 +62,18 @@
         "icon": "$(dashboard)"
       },
       {
+        "command": "skillsManager.openTeam",
+        "title": "Open Team Builder",
+        "category": "AI Skills",
+        "icon": "$(organization)"
+      },
+      {
+        "command": "skillsManager.openCommands",
+        "title": "Open Slash Commands",
+        "category": "AI Skills",
+        "icon": "$(symbol-keyword)"
+      },
+      {
         "command": "skillsManager.refresh",
         "title": "Refresh",
         "category": "AI Skills",
@@ -101,6 +113,11 @@
         "icon": "$(copy)"
       },
       {
+        "command": "skillsManager.removeDuplicates",
+        "title": "Remove Duplicate Skills…",
+        "category": "AI Skills"
+      },
+      {
         "command": "skillsManager.uninstall",
         "title": "Remove Skill…",
         "category": "AI Skills",
@@ -137,14 +154,19 @@
           "group": "navigation@1"
         },
         {
-          "command": "skillsManager.installFromGitHub",
+          "command": "skillsManager.openTeam",
           "when": "view == skillsManager.tree",
           "group": "navigation@2"
         },
         {
-          "command": "skillsManager.refresh",
+          "command": "skillsManager.installFromGitHub",
           "when": "view == skillsManager.tree",
           "group": "navigation@3"
+        },
+        {
+          "command": "skillsManager.refresh",
+          "when": "view == skillsManager.tree",
+          "group": "navigation@4"
         },
         {
           "command": "skillsManager.checkUpdates",

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "mode": "subagents",
+  "maxFixLoops": 2,
+  "phases": [
+    { "id": "brief", "title": "Brief", "gate": true, "fallback": "lead" },
+    { "id": "design", "title": "Design", "gate": true, "fallback": "principal-dev" },
+    { "id": "develop", "title": "Develop", "gate": false, "fallback": "lead" },
+    { "id": "test", "title": "Test", "gate": false, "fallback": "lead" },
+    { "id": "review", "title": "Review", "gate": false, "fallback": "lead" }
+  ],
+  "roles": [
+    { "id": "architect", "title": "software architect", "phase": "design", "enabled": true, "agent": "architect" },
+    { "id": "ux-designer", "title": "UX/UI designer", "phase": "design", "enabled": false, "agent": "ux-designer" },
+    { "id": "principal-dev", "title": "principal developer", "phase": "develop", "enabled": true, "agent": "principal-dev" },
+    { "id": "qa", "title": "QA engineer", "phase": "test", "enabled": true, "agent": "qa-engineer" },
+    { "id": "reviewer", "title": "code reviewer", "phase": "review", "enabled": true, "agent": "code-reviewer" },
+    { "id": "security", "title": "security reviewer", "phase": "review", "enabled": false, "agent": "security-reviewer" }
+  ]
+}

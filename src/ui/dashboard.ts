@@ -18,8 +18,11 @@ import { isPathInside, safeJoin } from '../core/paths';
 import { UserError } from '../core/types';
 import type { HostToWebview, ViewInspection, WebviewToHost } from '../shared/protocol';
 import { confirmAndUninstall, copySkillPath, getGitHubToken, makeGitHubClient, openSkillFile, revealSkill } from './actions';
+import { CommandsController } from './commands';
 import type { SkillsService } from './service';
+import { TeamController } from './team';
 import { copyOrMoveSkill } from './transfer';
+import { removeDuplicates } from './dedupe';
 import { checkForUpdates, confirmAndUpdate } from './updates';
 
 export class DashboardPanel implements vscode.Disposable {
@@ -29,6 +32,8 @@ export class DashboardPanel implements vscode.Disposable {
   private staged: StagedSkill[] = [];
   private ready = false;
   private pending: HostToWebview[] = [];
+  private readonly team: TeamController;
+  private readonly commands: CommandsController;
 
   static show(context: vscode.ExtensionContext, service: SkillsService, focus?: Extract<HostToWebview, { type: 'focus' }>): DashboardPanel {
     if (DashboardPanel.current) {
@@ -51,6 +56,8 @@ export class DashboardPanel implements vscode.Disposable {
     private readonly service: SkillsService,
   ) {
     panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'icon.svg');
+    this.team = new TeamController(service, vscode.Uri.joinPath(context.extensionUri, 'templates', 'team').fsPath);
+    this.commands = new CommandsController(service);
     panel.webview.html = this.html();
     this.disposables.push(
       panel.onDidDispose(() => this.dispose()),
@@ -106,6 +113,9 @@ export class DashboardPanel implements vscode.Disposable {
         case 'copyMove':
           await copyOrMoveSkill(this.service, m.skillId);
           return;
+        case 'removeDuplicates':
+          await this.withBusy('dedupe', () => removeDuplicates(this.service));
+          return;
         case 'checkUpdates':
           await this.withBusy('checkUpdates', () => checkForUpdates(this.service, true));
           return;
@@ -131,10 +141,47 @@ export class DashboardPanel implements vscode.Disposable {
           await this.resetInstall();
           this.post({ type: 'installCancelled' });
           return;
+        case 'getCommands':
+          return await this.pushCommands();
+        case 'openCommandFile':
+          return await this.commands.openFile(m.file);
+        case 'copyCommand':
+          return await this.commands.copy(m.command);
+        case 'openCommandsDocs':
+          return await this.commands.openDocs();
+        case 'getTeam':
+          return await this.pushTeam();
+        case 'saveTeam': {
+          const saved = await this.withBusy('saveTeam', () => this.team.save(m.scope, m.config));
+          if (saved) this.post({ type: 'teamSaved', scope: m.scope });
+          return await this.pushTeam();
+        }
+        case 'installTeamSkill':
+          await this.withBusy('installTeamSkill', () => this.team.installSkill(m.scope));
+          return await this.pushTeam();
+        case 'installTeamAgents':
+          await this.withBusy('installTeamAgents', () => this.team.installAgents(m.scope, m.names));
+          return await this.pushTeam();
+        case 'openTeamConfig':
+          return await this.team.openConfig(m.scope);
+        case 'openAgent':
+          return await this.team.openAgent(m.name, m.scope);
+        case 'copyAgentTeamsSnippet':
+          return await this.team.copyAgentTeamsSnippet();
+        case 'openTeamDocs':
+          return await this.team.openDocs(m.topic);
       }
     } catch (e) {
       this.post({ type: 'error', op: m.type, message: e instanceof UserError ? e.message : `Unexpected error: ${(e as Error).message}`, code: (e as UserError).code });
     }
+  }
+
+  private async pushCommands(): Promise<void> {
+    this.post({ type: 'commands', commands: await this.commands.state() });
+  }
+
+  private async pushTeam(): Promise<void> {
+    this.post({ type: 'team', team: await this.team.state() });
   }
 
   private async withBusy<T>(op: string, fn: () => Promise<T>): Promise<T> {

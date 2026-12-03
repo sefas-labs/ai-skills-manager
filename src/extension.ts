@@ -5,6 +5,7 @@ import { DashboardPanel } from './ui/dashboard';
 import { SkillsService } from './ui/service';
 import { skillIdFrom, SkillsTreeProvider } from './ui/tree';
 import { copyOrMoveSkill } from './ui/transfer';
+import { removeDuplicates } from './ui/dedupe';
 import { checkForUpdates, confirmAndUpdate } from './ui/updates';
 
 /** Returned from activate() for the end-to-end tests only; not a public API. */
@@ -29,6 +30,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Intern
   const cmd = (id: string, fn: (...args: unknown[]) => unknown) => context.subscriptions.push(vscode.commands.registerCommand(id, fn));
 
   cmd('skillsManager.openDashboard', () => DashboardPanel.show(context, service, { type: 'focus', tab: 'overview' }));
+  cmd('skillsManager.openTeam', () => DashboardPanel.show(context, service, { type: 'focus', tab: 'team' }));
+  cmd('skillsManager.openCommands', () => DashboardPanel.show(context, service, { type: 'focus', tab: 'commands' }));
   cmd('skillsManager.refresh', () => service.refresh());
   cmd('skillsManager.installFromGitHub', async (url?: unknown) => {
     let input = typeof url === 'string' ? url : undefined;
@@ -79,6 +82,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Intern
     const id = skillIdFrom(arg);
     if (id) return copyOrMoveSkill(service, id);
   });
+  cmd('skillsManager.removeDuplicates', () => removeDuplicates(service));
   cmd('skillsManager.checkUpdates', () => checkForUpdates(service, true));
   cmd('skillsManager.updateSkill', (arg) => {
     const id = skillIdFrom(arg);

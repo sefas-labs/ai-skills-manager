@@ -12,8 +12,9 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const bin = process.argv[2] ?? '/Applications/Visual Studio Code.app/Contents/MacOS/Code';
 if (!fs.existsSync(path.join(root, 'dist/extension.js'))) {
   console.error('Run `npm run build` first.');

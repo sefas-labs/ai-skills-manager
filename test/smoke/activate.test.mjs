@@ -8,9 +8,10 @@ import Module from 'node:module';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function makeFakeVscode(state) {
   class EventEmitter {
@@ -95,6 +96,18 @@ function setupFs() {
   mk(path.join(workspace, '.agents/skills'), 'project-skill');
   fs.mkdirSync(path.join(workspace, '.agents/skills/project-skill/scripts'), { recursive: true });
   fs.writeFileSync(path.join(workspace, '.agents/skills/project-skill/scripts/run.sh'), 'echo hi\n');
+  // Commands tab: a project command file and an enabled Claude Code plugin.
+  const write = (file, content) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  };
+  write(path.join(workspace, '.claude/commands/frontend/component.md'), '---\ndescription: Make a component\n---\nCreate it.\n');
+  const pluginDir = path.join(home, '.claude/plugins/cache/local/demo/1.0.0');
+  write(path.join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'demo@local': [{ scope: 'user', installPath: pluginDir, version: '1.0.0' }] } }));
+  write(path.join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'demo' }));
+  write(path.join(pluginDir, 'skills/review/SKILL.md'), '---\nname: review\ndescription: Review the change.\n---\nReview.\n');
+  write(path.join(pluginDir, 'commands/hello.md'), '---\ndescription: Say hello\n---\nHello.\n');
+  write(path.join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'demo@local': true } }));
   return { tmp, home, workspace };
 }
 
@@ -160,6 +173,80 @@ test('extension activates, lists skills and answers the dashboard handshake', as
     await state.send({ type: 'inspect', url: 'https://gitlab.com/x/y' });
     const err = state.panelMessages.find((m) => m.type === 'error');
     assert.match(err.message, /github\.com/);
+
+    // Team tab: reads the bundled templates from the extension folder.
+    const lastTeam = () => state.panelMessages.filter((m) => m.type === 'team').at(-1).team;
+    await state.send({ type: 'getTeam' });
+    const team = lastTeam();
+    assert.deepEqual(team.files.map((f) => [f.scope, f.exists]), [['workspace', false], ['global', false]]);
+    assert.equal(team.effective, 'default');
+    assert.equal(team.defaultConfig.roles.length, 6);
+    assert.deepEqual(team.bundledAgents.map((a) => a.name), ['architect', 'code-reviewer', 'principal-dev', 'qa-engineer', 'security-reviewer', 'ux-designer']);
+    assert.deepEqual(team.skill.map((s) => s.exists), [false, false]);
+    assert.equal(team.agentTeams.state, 'unset');
+    // Only skills Claude Code loads are suggested (.agents/skills is not one of its folders).
+    assert.ok(team.skillSuggestions.includes('global-one'));
+    assert.ok(!team.skillSuggestions.includes('project-skill'));
+
+    // Cancelling the confirmation writes nothing.
+    const teamFile = path.join(workspace, '.claude/team.json');
+    await state.send({ type: 'saveTeam', scope: 'workspace', config: team.defaultConfig });
+    assert.ok(!fs.existsSync(teamFile));
+    assert.ok(!state.panelMessages.some((m) => m.type === 'teamSaved'));
+
+    // Confirming writes team.json, the /team skill and the agents.
+    const answerModal = fake.window.showInformationMessage;
+    fake.window.showInformationMessage = async (...args) => (args[1] && args[1].modal ? args[2] : undefined);
+    try {
+      await state.send({ type: 'saveTeam', scope: 'workspace', config: team.defaultConfig });
+      assert.ok(state.panelMessages.some((m) => m.type === 'teamSaved' && m.scope === 'workspace'));
+      assert.equal(JSON.parse(fs.readFileSync(teamFile, 'utf8')).roles.length, 6);
+      assert.equal(lastTeam().effective, 'workspace');
+
+      await state.send({ type: 'installTeamSkill', scope: 'global' });
+      assert.ok(fs.existsSync(path.join(home, '.claude/skills/team/SKILL.md')));
+      assert.deepEqual(lastTeam().skill.map((s) => [s.scope, s.exists, s.matchesBundled]), [['workspace', false, false], ['global', true, true]]);
+
+      await state.send({ type: 'installTeamAgents', scope: 'workspace', names: ['architect', 'qa-engineer'] });
+      assert.deepEqual(fs.readdirSync(path.join(workspace, '.claude/agents')).sort(), ['architect.md', 'qa-engineer.md']);
+      assert.deepEqual(lastTeam().agents.map((a) => [a.name, a.scope]), [['architect', 'workspace'], ['qa-engineer', 'workspace']]);
+    } finally {
+      fake.window.showInformationMessage = answerModal;
+    }
+    assert.ok(!state.panelMessages.some((m) => m.type === 'error' && m.op !== 'inspect'), 'no team operation failed');
+
+    // Commands tab: after a rescan, the /team skill installed above is a personal command.
+    await state.commands.get('skillsManager.refresh')();
+    await state.send({ type: 'getCommands' });
+    const commands = state.panelMessages.filter((m) => m.type === 'commands').at(-1).commands;
+    assert.deepEqual(
+      commands.commands.map((c) => [c.command, c.source]),
+      [
+        ['/global-one', 'personal-skill'],
+        ['/team', 'personal-skill'],
+        ['/frontend:component', 'project-command'],
+        ['/demo:hello', 'plugin-command'],
+        ['/demo:review', 'plugin-skill'],
+      ],
+    );
+    assert.equal(commands.commands.find((c) => c.command === '/team').modelInvocable, false, '/team only runs when you type it');
+    assert.deepEqual(commands.plugins.map((p) => [p.id, p.enabled, p.commandCount, p.decidedBy]), [['demo@local', true, 2, '~/.claude/settings.json']]);
+    assert.deepEqual(commands.notInClaude.map((s) => s.name), ['project-skill']);
+    assert.deepEqual(commands.issues, []);
+
+    const hello = commands.commands.find((c) => c.command === '/demo:hello');
+    await state.send({ type: 'openCommandFile', file: hello.file });
+    assert.equal(state.opened.at(-1), hello.file);
+    const errorsBefore = state.panelMessages.filter((m) => m.type === 'error').length;
+    await state.send({ type: 'openCommandFile', file: path.join(home, '.claude/settings.json') });
+    const newErrors = state.panelMessages.filter((m) => m.type === 'error').slice(errorsBefore);
+    assert.deepEqual(newErrors.map((m) => m.op), ['openCommandFile'], 'only files from the list can be opened');
+    assert.notEqual(state.opened.at(-1), path.join(home, '.claude/settings.json'));
+
+    await state.send({ type: 'copyCommand', command: '/demo:hello' });
+    assert.equal(state.clipboard, '/demo:hello');
+    await state.send({ type: 'copyCommand', command: 'not a command' });
+    assert.equal(state.clipboard, '/demo:hello');
   } finally {
     Module._load = origLoad;
   }

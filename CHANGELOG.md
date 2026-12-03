@@ -1,5 +1,40 @@
 # Changelog
 
+## Sin publicar
+
+### Nuevo: tu equipo de trabajo en Claude Code (`/team`)
+
+- **Skill `/team`** (`templates/team/skill/`): pasa un pedido por tu workflow (brief → diseño → desarrollo → pruebas → revisión). Cada fase la hace el subagente del rol asignado. Los roles se pasan el trabajo por archivos en `.team/<fecha>-<tarea>/` y la ejecución se detiene a pedir aprobación en las fases con gate. `/team show` dibuja el equipo.
+- **Seis agentes incluidos:**
+  - `architect`, `code-reviewer`, `security-reviewer` y `ux-designer`, sin herramientas de escritura;
+  - `principal-dev`;
+  - `qa-engineer`, que no toca código de producto.
+- **`team.json`** (`.claude/team.json` o `~/.claude/team.json`): fases, roles activos o no, y agente, modelo y skills de cada rol, más fallbacks y rondas de corrección. El formato está en `templates/team/skill/team-format.md`. La validación la comparten la extensión y el webview (`src/core/team-config.ts`).
+- **Pestaña Team** en el dashboard y comando *AI Skills: Open Team Builder*:
+  - un tablero por fases con una tarjeta por rol;
+  - guardar con confirmación y backup;
+  - instalar la skill y los agentes, sin reemplazar nunca un agente existente.
+- **Modo agent-team** (`"mode": "agent-team"` o `/team --live`): cada rol es un teammate de Claude Code (experimental). La pestaña muestra si `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` está activo en los settings y copia el snippet. No edita los settings de Claude Code.
+
+### Nuevo: pestaña Commands
+
+- **Pestaña Commands** en el dashboard y comando *AI Skills: Open Slash Commands*. Muestra todo lo que puedes escribir después de `/` en Claude Code en este workspace, con las reglas de nombres de su doc (verificadas el 2-dic-2026):
+  - **tus skills** (`~/.claude/skills`, `.claude/skills`, carpetas padre y anidadas). La personal gana a la del proyecto con el mismo nombre;
+  - **archivos de `.claude/commands`**. En subcarpetas se llaman `/carpeta:nombre`, y una skill con el mismo nombre gana. También se lista `~/.claude/commands`, marcado ❓ porque la doc actual no lo menciona;
+  - **plugins activos**, como `/plugin:nombre`. Salen de `installed_plugins.json`, de `enabledPlugins` (local > proyecto > usuario) y del `plugin.json` de cada plugin;
+  - **skills sincronizadas de claude.ai**, como `/anthropic-skills:nombre`, y `/nombre` mientras ningún otro comando use ese nombre.
+- **Avisos:** marca los comandos que solo corres tú (`disable-model-invocation`), los que tapa otro comando y los nombres que Claude Code reserva (`ship`, `ship-local`, `steward`).
+- **Acciones:** copiar el `/comando` y abrir su archivo. Solo se abren archivos de la lista.
+- **Tarjetas:**
+  - los plugins instalados, si están activos y qué settings lo decide;
+  - las skills que solo usa Claude (`user-invocable: false`);
+  - las skills que otros agentes cargan pero Claude Code no.
+- Es de solo lectura: no ejecuta nada de los plugins ni edita settings.
+
+### Corregido
+
+- `npm run test:smoke`, `npm run test:e2e` y `npm run package:offline` fallaban si la ruta del proyecto tenía espacios (p. ej. `/Volumes/mac external/…`). Usaban `new URL(import.meta.url).pathname`, que deja `%20`; ahora usan `fileURLToPath`.
+
 ## 0.2.0 — 2026-10-18 (sin publicar)
 
 ### Verificación en real del MVP (Paso 0)

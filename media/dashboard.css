@@ -156,6 +156,59 @@ dd .inline { margin-top: 0; }
 .files li { padding: 1px 0; break-inside: avoid; }
 pre.body { white-space: pre-wrap; word-break: break-word; background: var(--vscode-textCodeBlock-background); padding: 10px 12px; border-radius: 4px; font-family: var(--vscode-editor-font-family); font-size: 0.9em; max-height: 420px; overflow: auto; }
 
+/* team: role colors are the Claude Code agent `color` values, mapped to theme tokens (classes, because the CSP forbids inline styles) */
+.c-red { --role-color: var(--vscode-charts-red, #e5534b); }
+.c-orange { --role-color: var(--vscode-charts-orange, #d18616); }
+.c-yellow { --role-color: var(--vscode-charts-yellow, #cca700); }
+.c-green { --role-color: var(--vscode-charts-green, #3fb950); }
+.c-blue { --role-color: var(--vscode-charts-blue, #3794ff); }
+.c-purple { --role-color: var(--vscode-charts-purple, #b180d7); }
+.c-pink { --role-color: var(--vscode-terminal-ansiBrightMagenta, #e07be0); }
+.c-cyan { --role-color: var(--vscode-terminal-ansiCyan, #29b8db); }
+.c-none { --role-color: var(--border); }
+.team code { font-family: var(--vscode-editor-font-family); font-size: 0.92em; background: var(--vscode-textCodeBlock-background); padding: 0 4px; border-radius: 3px; }
+.team-head { display: flex; flex-direction: column; gap: 8px; }
+.team-title p { margin: 2px 0 0; }
+.team-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.seg button { font: inherit; background: transparent; color: var(--vscode-foreground); border: 0; padding: 4px 10px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.active { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.seg button:disabled { opacity: 0.5; cursor: default; }
+.flow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 12px; }
+.flow .step { padding: 2px 10px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); }
+.flow .step.skipped { opacity: 0.5; text-decoration: line-through; }
+.flow .arrow { color: var(--muted); }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: var(--gap); overflow-x: auto; padding-bottom: 8px; align-items: start; margin-bottom: 8px; }
+.phase { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.phase-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.phase-head h3 { margin: 0 auto 0 0; color: var(--vscode-foreground); }
+.gate { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; white-space: nowrap; }
+.role { border: 1px solid var(--border); border-left: 4px solid var(--role-color, var(--border)); border-radius: var(--radius); padding: 8px; background: var(--vscode-editor-background); display: flex; flex-direction: column; gap: 6px; }
+.role.off { opacity: 0.55; }
+.role.new { border-style: dashed; border-left: 4px solid var(--accent); }
+.role-head { display: flex; align-items: center; gap: 6px; }
+.role-head .name { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.role-id { margin-top: -4px; padding-left: 22px; }
+.btn.icon.small { font-size: 0.9em; padding: 0 4px; }
+.field { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 6px; align-items: center; }
+.field.stacked { grid-template-columns: minmax(0, 1fr); }
+.field > span { color: var(--muted); }
+.field input, .field select, .field textarea { width: 100%; min-width: 0; }
+.agent-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding-left: 70px; }
+.switch { display: inline-flex; cursor: pointer; }
+.switch input { margin: 0; }
+input[type='text'], textarea { font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--border)); border-radius: 4px; padding: 4px 6px; }
+textarea { resize: vertical; }
+textarea:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.phase-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.setup { margin-top: 8px; }
+.setup .card { display: flex; flex-direction: column; gap: 4px; }
+.setup .card h3 { margin-bottom: 2px; }
+.card.attention { border-color: var(--warn); }
+.inline-check { display: inline-flex; align-items: center; gap: 4px; }
+.dot-color { color: var(--role-color, var(--muted)); }
+
 /* install */
 .cands { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
 .cand { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; background: var(--vscode-editor-background); }
@@ -163,3 +216,18 @@ pre.body { white-space: pre-wrap; word-break: break-word; background: var(--vsco
 .cand.blocked { opacity: 0.75; }
 .cand-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; cursor: pointer; }
 .preview { margin-top: 6px; }
+
+/* commands */
+.commands .intro { margin: 0 0 10px; }
+.cmd-list { display: flex; flex-direction: column; gap: 14px; margin-bottom: 8px; }
+.cmd-group { display: flex; flex-direction: column; gap: 6px; }
+.cmd-group h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; font-size: 1em; text-transform: none; letter-spacing: 0; color: var(--vscode-foreground); }
+.cmd { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 7px 10px; }
+.cmd.shadowed { opacity: 0.72; }
+.cmd-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cmd-name { font-family: var(--vscode-editor-font-family); font-weight: 600; overflow-wrap: anywhere; }
+.cmd-hint { font-family: var(--vscode-editor-font-family); font-size: 0.9em; color: var(--muted); overflow-wrap: anywhere; }
+.cmd-actions { margin-left: auto; display: inline-flex; gap: 10px; }
+.cmd-note { font-size: 0.88em; margin-top: 2px; }
+.cmd-note.warn { color: var(--warn); }
+.plugin-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
