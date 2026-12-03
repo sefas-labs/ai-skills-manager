@@ -35,6 +35,8 @@ export interface McpServerInfo {
   envKeys: string[];
   headerKeys: string[];
   enabled: boolean;
+  /** Arguments (or URL credentials) that looked like secrets and were masked. */
+  maskedArgs?: number;
 }
 
 export interface CustomizationItem {
@@ -148,7 +150,13 @@ const SECRET_ARGUMENT = /^(sk-|ghp_|gho_|github_pat_|xox[abp]-|AKIA|AIza|ya29\.)
 const SECRET_FLAG = /^--?(token|secret|password|api[-_]?key|key|auth)$/i;
 /** `scheme://user:password@host`: captures everything up to the password. */
 const CONNECTION_STRING_PASSWORD = /(\w[\w+.-]*:\/\/[^/\s:@]*:)[^@\s]+@/g;
-const MASK = '•••';
+export const MASK = '•••';
+/** `https://user:secret@host`: credentials written into the URL. */
+const URL_USER_INFO = /^[a-z][\w+.-]*:\/\/[^/@\s]+@/i;
+
+function countMasked(masked: string[]): number {
+  return masked.filter((argument) => argument.includes(MASK)).length;
+}
 
 export function maskArgs(args: unknown[]): string[] {
   return args.map((rawArgument, index) => {
@@ -186,15 +194,23 @@ function serverFromJson(name: string, entry: Record<string, unknown>): McpServer
   const command = stringOf('command');
   const url = stringOf('url');
   const args = Array.isArray(entry['args']) ? entry['args'] : [];
+  const maskedArgs = maskArgs(args);
+  const urlHasCredentials = !!url && URL_USER_INFO.test(url);
   return {
     name,
     transport: transportOf(stringOf('type'), !!command, !!url),
-    command: command ? [command, ...maskArgs(args)].join(' ') : undefined,
+    command: command ? [command, ...maskedArgs].join(' ') : undefined,
+    maskedArgs: countMasked(maskedArgs) + (urlHasCredentials ? 1 : 0),
     url: url ? safeUrl(url) : undefined,
     envKeys: objectKeys(entry['env']),
     headerKeys: objectKeys(entry['headers']),
     enabled: entry['disabled'] !== true && entry['enabled'] !== false,
   };
+}
+
+/** MCP servers in a JSON file (`mcpServers` or `servers`); undefined when missing or not plain JSON. */
+export function readJsonMcpServers(file: string, key: 'mcpServers' | 'servers' = 'mcpServers'): Promise<McpServerInfo[] | undefined> {
+  return jsonServers(file, key);
 }
 
 async function jsonServers(file: string, key: 'mcpServers' | 'servers', pickServers?: (root: Record<string, unknown>) => unknown): Promise<McpServerInfo[] | undefined> {
@@ -315,6 +331,7 @@ export function codexMcpServers(toml: string): McpServerInfo[] {
 
   return [...drafts.entries()]
     .map(([name, draft]) => ({
+      maskedArgs: countMasked(maskArgs(draft.args)),
       name,
       transport: draft.url ? ('http' as const) : draft.command ? ('stdio' as const) : ('unknown' as const),
       command: draft.command ? [draft.command, ...maskArgs(draft.args)].join(' ') : undefined,

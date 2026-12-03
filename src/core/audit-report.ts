@@ -1,0 +1,85 @@
+import * as path from 'node:path';
+import { auditConfig, scanSkillFolder, type AuditFinding, type McpSource, type SkillScan } from './audit';
+import { mapWithConcurrency } from './concurrency';
+import { estimateContextCost, measureFiles, type AgentContextCost } from './context-cost';
+import type { CustomizationItem } from './customizations';
+import { parseHooksObject, readHooks, type HookFile, type HookScope } from './hooks';
+import { PLUGINS_ROOT_ENV, scanClaudePlugins, type SettingsFile } from './plugin-commands';
+import { inventoryPlugin, type PluginComponents } from './plugin-inventory';
+import { buildSnapshot, type Snapshot } from './snapshot';
+import type { DiscoveryResult, Scope, SkillRecord } from './types';
+
+/** Everything the Audit tab and the CLI show, built from one scan. */
+export interface AuditReport {
+  plugins: PluginComponents[];
+  hooks: HookFile[];
+  findings: AuditFinding[];
+  contextCost: AgentContextCost[];
+  snapshot: Snapshot;
+}
+
+export interface AuditReportInput {
+  discovery: DiscoveryResult;
+  items: CustomizationItem[];
+  /** Agents to estimate context for (the scanned providers). */
+  agents: string[];
+  codexHome?: string;
+  copilotHome?: string;
+  pluginsRoot?: string;
+}
+
+const SKILL_SCAN_CONCURRENCY = 8;
+const HOOK_SCOPE_OF_SKILL: Record<Scope, HookScope> = { workspace: 'project', global: 'user', admin: 'admin' };
+
+/** Claude Code settings files that enable plugins, highest precedence first (local, project, user). */
+export function claudeSettingsFiles(homeDir: string, workspaceFolder: string | undefined): SettingsFile[] {
+  const files: SettingsFile[] = [];
+  if (workspaceFolder) {
+    files.push({ file: path.join(workspaceFolder, '.claude', 'settings.local.json'), scope: 'local' });
+    files.push({ file: path.join(workspaceFolder, '.claude', 'settings.json'), scope: 'project' });
+  }
+  files.push({ file: path.join(homeDir, '.claude', 'settings.json'), scope: 'user' });
+  return files;
+}
+
+/** Hooks a skill declares in its own frontmatter (Claude Code: active while the skill runs). */
+export function skillFrontmatterHooks(skills: SkillRecord[]): HookFile[] {
+  const files: HookFile[] = [];
+  for (const skill of skills) {
+    if (!skill.visibleTo.includes('claude-code') || skill.frontmatter['hooks'] === undefined) continue;
+    const hooks = parseHooksObject({ hooks: skill.frontmatter['hooks'] });
+    if (!hooks.length) continue;
+    files.push({ path: skill.skillFile, scope: HOOK_SCOPE_OF_SKILL[skill.scope], agents: ['claude-code'], hooks, note: `Skill ${skill.name} (while it runs)` });
+  }
+  return files;
+}
+
+function mcpSources(items: CustomizationItem[]): McpSource[] {
+  return items.filter((item) => item.kind === 'mcp').map((item) => ({ path: item.path, agents: item.agents, servers: item.servers ?? [] }));
+}
+
+export async function buildAuditReport(input: AuditReportInput): Promise<AuditReport> {
+  const { discovery, items } = input;
+  const homeDir = discovery.context.homeDir;
+  const workspaceFolder = discovery.context.workspaceFolders[0];
+  const pluginsRoot = input.pluginsRoot || process.env[PLUGINS_ROOT_ENV] || path.join(homeDir, '.claude', 'plugins');
+
+  const pluginScan = await scanClaudePlugins({ pluginsRoot, settingsFiles: claudeSettingsFiles(homeDir, workspaceFolder), workspaceFolder }).catch(() => ({ plugins: [], issues: [] }));
+  const plugins = await Promise.all(pluginScan.plugins.map(inventoryPlugin));
+  // Plugin hooks are shown under their plugin, not as loose files.
+  const fileHooks = await readHooks({ homeDir, workspaceFolders: discovery.context.workspaceFolders, platform: discovery.context.platform, codexHome: input.codexHome, copilotHome: input.copilotHome });
+  const hooks = [...fileHooks, ...skillFrontmatterHooks(discovery.skills)];
+
+  const scans = await mapWithConcurrency(discovery.skills, SKILL_SCAN_CONCURRENCY, async (skill) => [skill.id, await scanSkillFolder(skill).catch(() => undefined)] as const);
+  const skillScans = new Map(scans.filter((entry): entry is readonly [string, SkillScan] => !!entry[1]));
+  const findings = auditConfig({ mcp: mcpSources(items), hooks, plugins, skills: discovery.skills, skillScans });
+  const contextCost = estimateContextCost(input.agents, discovery.skills, items, await measureFiles(items));
+  const snapshot = buildSnapshot({ skills: discovery.skills, items, hooks: [...hooks, ...pluginHookFiles(plugins)], plugins });
+  return { plugins, hooks, findings, contextCost, snapshot };
+}
+
+function pluginHookFiles(plugins: PluginComponents[]): HookFile[] {
+  return plugins
+    .filter((plugin) => plugin.enabled && plugin.installPath && plugin.hooks.length)
+    .map((plugin) => ({ path: path.join(plugin.installPath!, 'hooks', 'hooks.json'), scope: 'plugin', agents: ['claude-code'], hooks: plugin.hooks, note: `Plugin ${plugin.name}` }));
+}

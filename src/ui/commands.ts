@@ -4,7 +4,8 @@ import * as path from 'node:path';
 import { AgentCommand, AgentCommandAgent, AgentCommandFolders, buildAgentCommands } from '../core/agent-commands';
 import { buildSlashCommands, CommandFolder, scanCommandFolders, skillCandidates, SlashCommand, SOURCE_LABEL } from '../core/commands';
 import { tildify } from '../core/paths';
-import { PLUGINS_ROOT_ENV, scanClaudePlugins, SettingsFile } from '../core/plugin-commands';
+import { claudeSettingsFiles } from '../core/audit-report';
+import { PLUGINS_ROOT_ENV, scanClaudePlugins } from '../core/plugin-commands';
 import { UserError } from '../core/types';
 import type { DiscoveryResult } from '../core/types';
 import type { ViewAgentCommand, ViewAgentCommands, ViewCommandsState, ViewSkillNotInClaude, ViewSlashCommand } from '../shared/protocol';
@@ -33,14 +34,8 @@ export class CommandsController {
     const personalCommands = path.join(home, '.claude', 'commands');
 
     const commandFolders: CommandFolder[] = [{ dir: personalCommands, source: 'personal-command' }];
-    // Highest precedence first: local, project, user.
-    const settingsFiles: SettingsFile[] = [];
-    if (workspaceFolder) {
-      commandFolders.push({ dir: path.join(workspaceFolder, '.claude', 'commands'), source: 'project-command' });
-      settingsFiles.push({ file: path.join(workspaceFolder, '.claude', 'settings.local.json'), scope: 'local' });
-      settingsFiles.push({ file: path.join(workspaceFolder, '.claude', 'settings.json'), scope: 'project' });
-    }
-    settingsFiles.push({ file: path.join(home, '.claude', 'settings.json'), scope: 'user' });
+    if (workspaceFolder) commandFolders.push({ dir: path.join(workspaceFolder, '.claude', 'commands'), source: 'project-command' });
+    const settingsFiles = claudeSettingsFiles(home, workspaceFolder);
 
     const [commandFiles, pluginScan] = await Promise.all([
       scanCommandFolders(commandFolders),

@@ -35,8 +35,8 @@ enabled = false
 command = "not a server"
 `);
   assert.deepEqual(s, [
-    { name: 'docs', transport: 'stdio', command: 'npx -y docs-mcp', url: undefined, envKeys: ['DOCS_KEY', 'OTHER'], headerKeys: [], enabled: true },
-    { name: 'ticket-api', transport: 'http', command: undefined, url: 'https://mcp.example.com/mcp?…', envKeys: [], headerKeys: ['Authorization'], enabled: false },
+    { name: 'docs', transport: 'stdio', command: 'npx -y docs-mcp', url: undefined, envKeys: ['DOCS_KEY', 'OTHER'], headerKeys: [], enabled: true, maskedArgs: 0 },
+    { name: 'ticket-api', transport: 'http', command: undefined, url: 'https://mcp.example.com/mcp?…', envKeys: [], headerKeys: ['Authorization'], enabled: false, maskedArgs: 0 },
   ]);
   assert.ok(!JSON.stringify(s).includes('secret'));
 });

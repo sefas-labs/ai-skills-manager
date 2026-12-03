@@ -18,7 +18,7 @@ export interface Finding {
   excerpt?: string;
 }
 
-const SCRIPT_FILE = /\.(sh|bash|zsh|fish|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|rb|pl|php|lua|exe|dll|so|dylib|jar|bin|app|scpt|applescript)$/i;
+export const SCRIPT_FILE = /\.(sh|bash|zsh|fish|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|rb|pl|php|lua|exe|dll|so|dylib|jar|bin|app|scpt|applescript)$/i;
 const TEXT_FILE = /\.(md|markdown|txt|json|ya?ml|toml|ini|cfg|csv|tsv|xml|html?|css|sh|bash|zsh|fish|ps1|psm1|bat|cmd|py|js|mjs|cjs|ts|tsx|jsx|rb|pl|php|lua|sql|r|go|rs|java|kt|swift|c|h|cpp|hpp|env|gitignore)$/i;
 const MEDIA_FILE = /\.(png|jpe?g|gif|webp|ico|svg|pdf|woff2?|ttf|otf)$/i;
 const FILE_WITHOUT_EXTENSION = /(^|\/)[^.]+$/;
