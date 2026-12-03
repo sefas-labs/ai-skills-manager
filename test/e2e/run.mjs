@@ -67,6 +67,10 @@ fs.copyFileSync(path.join(workspace, '.agents/skills/e2e-skill/SKILL.md'), path.
 fs.mkdirSync(path.join(workspace, '.agents/skills/needs-fix'), { recursive: true });
 fs.writeFileSync(path.join(workspace, '.agents/skills/needs-fix/SKILL.md'), '---\nname: Wrong Name\ndescription: Fix me.\n---\n');
 
+// A Claude Code-only project skill for "one source of truth" to move to .agents/skills.
+fs.mkdirSync(path.join(workspace, '.claude/skills/unify-me'), { recursive: true });
+fs.writeFileSync(path.join(workspace, '.claude/skills/unify-me/SKILL.md'), '---\nname: unify-me\ndescription: Moved by the e2e test.\n---\n');
+
 // Minimal CONNECT proxy that records which hosts went through it.
 const proxied = [];
 const proxy = net.createServer((client) => {

@@ -48,7 +48,7 @@ export function planUnify(workspace: string, skills: SkillRecord[], locations: R
   const target = locations.find((location) => pathKey(location.path) === pathKey(path.join(workspace, UNIFIED_FOLDER)));
   if (!target) return undefined;
   const plan: UnifyPlan = { target, moves: [], skipped: [] };
-  const namesInTarget = new Set(skills.filter((skill) => skill.locationId === target.id).map((skill) => skill.dirName));
+  const inTarget = new Map(skills.filter((skill) => skill.locationId === target.id).map((skill) => [skill.dirName, skill]));
   const sources = sourceLocations(workspace, locations);
   const candidates = skills.filter((skill) => sources.some((location) => location.id === skill.locationId));
   const countByName = new Map<string, number>();
@@ -63,7 +63,10 @@ export function planUnify(workspace: string, skills: SkillRecord[], locations: R
       skip(blocker);
       continue;
     }
-    if (namesInTarget.has(skill.dirName)) {
+    const sameName = inTarget.get(skill.dirName);
+    // A link in .agents/skills to this very folder (left by "remove duplicates"): one source already.
+    if (sameName && pathKey(sameName.realDir) === pathKey(skill.realDir)) continue;
+    if (sameName) {
       skip(`.agents/skills already has a "${skill.dirName}": merge them first (Overview → duplicates).`);
       continue;
     }

@@ -48,7 +48,7 @@ It never executes a skill, a hook, a script or an MCP server: it reads files. Th
 - **Remove duplicates:** fixes skills that one agent loads twice. See [Duplicates](#duplicates).
 - **Team builder (Claude Code):** a **Team** tab to assemble your workflow visually (an architect, a principal developer, QA, reviewers…) and the `/team` skill that runs it. See [Team builder](#team-builder-claude-code).
 - **Audit tab:** a security review of everything the agents load, a before/after snapshot with undo, a per-agent context estimate, an inventory of Claude Code plugins, and "one source of truth" for project skills. See [Audit](#audit).
-- **Hooks:** the Config tab lists the hooks of all four agents (`.claude/settings.json`, `.cursor/hooks.json`, Codex `hooks.json` and `[hooks]`, `.github/hooks/*.json`…) with the command each one runs. Read-only.
+- **Hooks:** the Config tab lists the hooks of all four agents (`.claude/settings.json`, subagent and skill frontmatter, `.cursor/hooks.json`, Codex `hooks.json` and `[hooks]` at every config level, `.github/hooks/*.json`…) with the command each one runs. Read-only.
 - **Command line:** `ai-skills-manager check` runs the same review in a terminal or in CI, and fails a pull request that adds a risky hook or MCP server. See [Command line](#command-line).
 - **Commands for each agent:** a **Commands** tab lists what you type to run a skill or a saved prompt in Claude Code, Cursor, Codex and Copilot. For Claude Code that covers your skills, `.claude/commands` files, enabled plugins and skills synced from claude.ai, and when two share a name it shows which one wins. See [Commands](#commands).
 - Side bar, dashboard, light/dark/high-contrast themes, Workspace Trust.
@@ -237,8 +237,8 @@ Building, testing and publishing are described in [CONTRIBUTING.md](CONTRIBUTING
 - The Commands tab:
   - Claude Code: plugin commands don't come from managed settings or `--plugin-dir` (the skill inventory does read managed settings). Sub-folders of a plugin's `commands/` are not walked, because the docs don't say how they are named;
   - Cursor, Codex and Copilot: command and prompt folders are read at their top level only. Cursor's command folders and Copilot's profile prompt folder are observed, not documented (⚠️). Copilot CLI's own commands are not listed.
-- Audit: the review is heuristic and reads files only. Hooks in subagent frontmatter and the `hooks`/`mcpServers`/`agents` keys inside a plugin's `plugin.json` are pointed out, not read. Codex's hook file locations come from a summary of its docs (⚠️). Undo after a snapshot covers skills, rules, subagents, commands and MCP entries; hooks, instruction files and plugins are opened for you to change. The context estimate is characters / 4, not the agent's tokenizer.
-- Command line: not published to npm (the `ai-skills-manager` name is taken there).
+- Audit: the review is heuristic and reads files only. A plugin's `plugin.json` paths are read only when they start with `./` and stay inside the plugin; MCP bundles (`.mcpb`) and URLs are pointed out, not read. Undo after a snapshot covers skills, rules, subagents, commands and MCP entries; hooks, instruction files and plugins are opened for you to change. The context estimate is characters / 4, not the agent's tokenizer.
+- Command line: not on npm, because the `ai-skills-manager` name there belongs to an unrelated project. Run it from the extension or a checkout, as shown above.
 - GitHub only (no GitLab or Bitbucket). In huge repositories the file tree may come back truncated.
 - Every dialog flow is tested end to end with the bundled extension and a simulated editor, not yet by hand in every editor and theme. If something looks wrong, please [open an issue](https://github.com/sefas-labs/ai-skills-manager/issues).
 - The proxy was verified with `http.proxy` in VS Code 1.140 and Cursor 3.25.9 (based on VS Code 1.128). In older VS Code versions, `fetch` may not honor it.

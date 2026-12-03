@@ -1,6 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { maskArgs, safeUrl } from './customizations';
+import { ancestorsUpTo, findRepoRoot } from './monorepo';
 import type { ProviderId } from './types';
 
 /**
@@ -14,10 +15,13 @@ import type { ProviderId } from './types';
  *  - Cursor ✅ cursor.com/docs/agent/hooks (now docs.grok.com/build/agents-window/hooks):
  *    .cursor/hooks.json, ~/.cursor/hooks.json and an enterprise file per OS;
  *    `{ version: 1, hooks: { event: [{ command, matcher?, type? }] } }`.
- *  - Codex ✅ developers.openai.com/codex/hooks (now learn.chatgpt.com/docs/hooks): hooks.json
- *    in $CODEX_HOME, .codex/ (trusted projects) and /etc/codex, or `[hooks]` tables in
- *    config.toml; same matcher-group shape as Claude Code. Non-managed hooks must be
- *    trusted in Codex before they run. (The location list came from a summary of the page: ⚠️.)
+ *  - Codex ✅ developers.openai.com/codex/hooks (now learn.chatgpt.com/docs/hooks) and its
+ *    source (github.com/openai/codex: config/src/loader/mod.rs, hooks/src/engine/discovery.rs,
+ *    checked 2026-12-03): every config layer reads `hooks.json` next to its `config.toml` and
+ *    the `[hooks]` tables inside it. Layers: /etc/codex (Windows %ProgramData%\OpenAI\Codex),
+ *    $CODEX_HOME, and `.codex/` in each folder from the repo root down to the working folder
+ *    (disabled while the project is untrusted). Same matcher-group shape as Claude Code;
+ *    non-managed hooks must be reviewed and trusted in Codex before they run.
  *  - Copilot ✅ code.visualstudio.com/docs/copilot/customization/hooks (Preview) and
  *    docs.github.com/en/copilot/reference/hooks-reference: .github/hooks/*.json,
  *    `hooks` in .github/copilot/settings(.local).json, the project's .claude/settings(.local).json,
@@ -54,6 +58,8 @@ export interface HooksInput {
   platform: NodeJS.Platform;
   codexHome?: string;
   copilotHome?: string;
+  /** Windows %ProgramData%, for Codex's system folder. */
+  programData?: string;
 }
 
 const MAX_HOOKS_FILE_BYTES = 1024 * 1024;
@@ -70,11 +76,8 @@ const CURSOR_ENTERPRISE_HOOKS: Record<string, string> = {
   linux: '/etc/cursor/hooks.json',
   win32: 'C:\\ProgramData\\Cursor\\hooks.json',
 };
-const CODEX_SYSTEM_HOOKS: Record<string, string> = {
-  darwin: '/etc/codex/hooks.json',
-  linux: '/etc/codex/hooks.json',
-  win32: 'C:\\ProgramData\\OpenAI\\Codex\\hooks.json',
-};
+const CODEX_SYSTEM_DIR_UNIX = '/etc/codex';
+const DEFAULT_PROGRAM_DATA_WINDOWS = 'C:\\ProgramData';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
@@ -224,19 +227,27 @@ function cursorCandidates(input: HooksInput, workspace: string | undefined): Can
   return candidates;
 }
 
-function codexCandidates(input: HooksInput, workspace: string | undefined): Candidate[] {
+export function codexSystemDir(input: HooksInput): string {
+  if (input.platform !== 'win32') return CODEX_SYSTEM_DIR_UNIX;
+  return path.win32.join(input.programData || process.env['PROGRAMDATA'] || DEFAULT_PROGRAM_DATA_WINDOWS, 'OpenAI', 'Codex');
+}
+
+/** One Codex config layer: hooks.json and the [hooks] tables of config.toml in the same folder. */
+function codexLayer(dir: string, scope: HookScope, note: string): Candidate[] {
+  return [
+    { path: path.join(dir, 'hooks.json'), scope, agents: ['codex'], note },
+    { path: path.join(dir, 'config.toml'), scope, agents: ['codex'], note: `[hooks] in config.toml · ${note}`, read: codexTomlHooks },
+  ];
+}
+
+async function codexCandidates(input: HooksInput, workspace: string | undefined): Promise<Candidate[]> {
   const codexHome = input.codexHome || path.join(input.homeDir, '.codex');
   const trustNote = 'Codex asks you to trust it before it runs';
-  const candidates: Candidate[] = [
-    { path: CODEX_SYSTEM_HOOKS[input.platform] ?? CODEX_SYSTEM_HOOKS.linux, scope: 'admin', agents: ['codex'], note: 'Managed' },
-    { path: path.join(codexHome, 'hooks.json'), scope: 'user', agents: ['codex'], note: trustNote },
-    { path: path.join(codexHome, 'config.toml'), scope: 'user', agents: ['codex'], note: `[hooks] in config.toml · ${trustNote}`, read: codexTomlHooks },
-  ];
+  const candidates = [...codexLayer(codexSystemDir(input), 'admin', 'System'), ...codexLayer(codexHome, 'user', trustNote)];
   if (workspace) {
-    candidates.push(
-      { path: path.join(workspace, '.codex', 'hooks.json'), scope: 'project', agents: ['codex'], note: `Trusted projects only · ${trustNote}` },
-      { path: path.join(workspace, '.codex', 'config.toml'), scope: 'project', agents: ['codex'], note: `[hooks] in config.toml · ${trustNote}`, read: codexTomlHooks },
-    );
+    const repoRoot = (await findRepoRoot(workspace)) ?? workspace;
+    const levelsFromRepoRoot = [...ancestorsUpTo(workspace, repoRoot).reverse(), workspace];
+    for (const dir of levelsFromRepoRoot) candidates.push(...codexLayer(path.join(dir, '.codex'), 'project', `Trusted projects only · ${trustNote}`));
   }
   return candidates;
 }
@@ -262,7 +273,7 @@ export async function readHooks(input: HooksInput): Promise<HookFile[]> {
   const candidates = [
     ...claudeCandidates(input, workspace),
     ...cursorCandidates(input, workspace),
-    ...codexCandidates(input, workspace),
+    ...(await codexCandidates(input, workspace)),
     ...(await copilotCandidates(input, workspace)),
   ];
   const files: HookFile[] = [];

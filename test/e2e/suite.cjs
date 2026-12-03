@@ -102,7 +102,7 @@ exports.run = async function run() {
     // Remove duplicates. The test answers the dialog, and only when no change is
     // in the real home folder (paths there are shown as ~/…).
     const ws = process.env.SKILLS_E2E_WORKSPACE;
-    const { showWarningMessage, showInformationMessage } = vscode.window;
+    const { showWarningMessage, showInformationMessage, showErrorMessage } = vscode.window;
     let dialog;
     vscode.window.showWarningMessage = async (message, options, ...items) => {
       dialog = { message, detail: options && options.detail, items };
@@ -122,6 +122,51 @@ exports.run = async function run() {
     const dupAfter = api.service.current.skills.filter((s) => s.name === 'dup-skill');
     check('remove duplicates: Codex and Claude Code still load it', ['codex', 'claude-code'].every((p) => dupAfter.some((s) => s.visibleTo.includes(p))), dupAfter.map((s) => s.visibleTo));
     check('remove duplicates: no agent reports it as a duplicate', !api.service.current.providers.some((p) => p.duplicateNames.includes('dup-skill')));
+
+    // Audit: snapshot → a new project rule → undo; one source of truth; copy the review.
+    // Same dialog answers as above: only changes inside the test workspace are accepted.
+    let auditDialogs = [];
+    vscode.window.showWarningMessage = async (message, options, ...items) => {
+      auditDialogs.push({ message, detail: options && options.detail, items });
+      return options && options.detail && !options.detail.includes('~') ? items[0] : undefined;
+    };
+    vscode.window.showInformationMessage = async () => undefined;
+    vscode.window.showErrorMessage = async (message) => {
+      auditDialogs.push({ error: message });
+    };
+    try {
+      await api.audit.takeSnapshot();
+      const ruleFile = path.join(ws, '.claude/rules/e2e-added.md');
+      fs.mkdirSync(path.dirname(ruleFile), { recursive: true });
+      fs.writeFileSync(ruleFile, '# Added after the snapshot\n');
+      await api.service.refresh();
+      const state = await api.audit.state();
+      const added = state.snapshot.added.find((entry) => entry.displayPath === '.claude/rules/e2e-added.md');
+      check('audit snapshot: the new rule is listed as added, with undo', added && added.undo === 'move-file-to-backup', state.snapshot.added.map((entry) => entry.displayPath));
+      check('audit state: no absolute workspace paths reach the webview', !JSON.stringify(state).includes(ws));
+      const undone = added && (await api.audit.undo(added.key));
+      check('audit undo: the rule went to the backup folder', undone && !fs.existsSync(ruleFile), { undone, dialogs: auditDialogs.map((dialog) => dialog.message) });
+
+      const after = await api.audit.state();
+      const moves = (after.unify && after.unify.moves) || [];
+      check('one source of truth: project skills to move are listed', moves.length > 0, after.unify);
+      auditDialogs = [];
+      const moved = await api.audit.unify();
+      const inAgents = moves.filter((move) => fs.existsSync(path.join(ws, '.agents/skills', move.name, 'SKILL.md')));
+      check('one source of truth: skills now in .agents/skills', moved && inAgents.length === moves.length, { moved, moves: moves.map((move) => move.name), dialogs: auditDialogs });
+      const linkBacks = moves.filter((move) => move.linkBack).every((move) => fs.lstatSync(path.join(ws, '.claude/skills', move.name)).isSymbolicLink());
+      check('one source of truth: a link stays where Claude Code reads', linkBacks);
+      const claudeStill = moves.filter((move) => move.linkBack).every((move) => api.service.current.skills.some((skill) => skill.name === move.name && skill.visibleTo.includes('claude-code')));
+      check('one source of truth: Claude Code still loads the moved skills', claudeStill);
+
+      await api.audit.copyReport();
+      const clip = await vscode.env.clipboard.readText();
+      check('copy review: Markdown on the clipboard, no absolute workspace paths', /^#/.test(clip) && !clip.includes(ws), clip.slice(0, 120));
+    } finally {
+      vscode.window.showWarningMessage = showWarningMessage;
+      vscode.window.showInformationMessage = showInformationMessage;
+      vscode.window.showErrorMessage = showErrorMessage;
+    }
 
     const ghAuth = vscode.extensions.getExtension('vscode.github-authentication');
     report.githubAuthExtension = !!ghAuth;

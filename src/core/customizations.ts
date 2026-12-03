@@ -222,6 +222,12 @@ async function jsonServers(file: string, key: 'mcpServers' | 'servers', pickServ
   }
   const servers = pickServers ? pickServers(root) : root?.[key];
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return undefined;
+  return mcpServersFromMap(servers);
+}
+
+/** `{ name: { command, args, url, env… } }` → servers, secrets masked (as in a `mcpServers` key). */
+export function mcpServersFromMap(servers: unknown): McpServerInfo[] {
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return [];
   return Object.entries(servers as Record<string, unknown>)
     .filter(([, entry]) => entry && typeof entry === 'object' && !Array.isArray(entry))
     .map(([name, entry]) => serverFromJson(name, entry as Record<string, unknown>))

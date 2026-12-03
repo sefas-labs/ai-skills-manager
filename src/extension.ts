@@ -7,6 +7,7 @@ import { skillIdFrom, SkillsTreeProvider } from './ui/tree';
 import { chooseCopy } from './ui/choose';
 import { fixSkill } from './ui/fixes';
 import { copyOrMoveSkill } from './ui/transfer';
+import { AuditController } from './ui/audit';
 import { removeDuplicates } from './ui/dedupe';
 import { checkForUpdates, confirmAndUpdate } from './ui/updates';
 
@@ -16,6 +17,7 @@ export interface InternalApi {
   tree: SkillsTreeProvider;
   dashboardReady(): boolean;
   dashboardError(): string | undefined;
+  audit: AuditController;
 }
 
 export async function activate(context: vscode.ExtensionContext): Promise<InternalApi> {
@@ -82,7 +84,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Intern
       if (vscode.workspace.getConfiguration('skillsManager').get<boolean>('checkForUpdatesOnStartup')) return checkForUpdates(service, false);
     })
     .catch((error) => console.error('[skills-manager] initial scan failed', error));
-  return { service, tree, dashboardReady: () => DashboardPanel.current?.isReady ?? false, dashboardError: () => DashboardPanel.current?.lastClientError };
+  return {
+    service,
+    tree,
+    dashboardReady: () => DashboardPanel.current?.isReady ?? false,
+    dashboardError: () => DashboardPanel.current?.lastClientError,
+    audit: new AuditController(service),
+  };
 }
 
 function urlValidationMessage(value: string): string | undefined {

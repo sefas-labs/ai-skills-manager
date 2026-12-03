@@ -1,4 +1,6 @@
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { parseFrontmatter } from './frontmatter';
 import { auditConfig, scanSkillFolder, type AuditFinding, type McpSource, type SkillScan } from './audit';
 import { mapWithConcurrency } from './concurrency';
 import { estimateContextCost, measureFiles, type AgentContextCost } from './context-cost';
@@ -58,6 +60,39 @@ export function skillFrontmatterHooks(skills: SkillRecord[]): HookFile[] {
   return files;
 }
 
+const FRONTMATTER_READ_BYTES = 64 * 1024;
+
+async function readFrontmatterOf(file: string): Promise<Record<string, unknown>> {
+  const handle = await fs.open(file, 'r').catch(() => null);
+  if (!handle) return {};
+  try {
+    const buffer = Buffer.alloc(FRONTMATTER_READ_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, FRONTMATTER_READ_BYTES, 0);
+    return parseFrontmatter(buffer.subarray(0, bytesRead).toString('utf8')).data;
+  } catch {
+    return {};
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Hooks a Claude Code subagent declares in its frontmatter: same format as settings, active
+ * only while that subagent runs (✅ code.claude.com/docs/en/hooks, 2026-12-03). Shown as
+ * written; the docs say Claude Code runs a `Stop` hook there as `SubagentStop` (⚠️ summary).
+ */
+export async function subagentFrontmatterHooks(items: CustomizationItem[]): Promise<HookFile[]> {
+  const files: HookFile[] = [];
+  for (const item of items.filter((candidate) => candidate.kind === 'agent' && candidate.agents.includes('claude-code'))) {
+    const frontmatter = await readFrontmatterOf(item.path);
+    if (frontmatter['hooks'] === undefined) continue;
+    const hooks = parseHooksObject({ hooks: frontmatter['hooks'] });
+    if (!hooks.length) continue;
+    files.push({ path: item.path, scope: item.scope, agents: ['claude-code'], hooks, note: `Subagent ${item.title} (while it runs)` });
+  }
+  return files;
+}
+
 function mcpSources(items: CustomizationItem[]): McpSource[] {
   return items.filter((item) => item.kind === 'mcp').map((item) => ({ path: item.path, agents: item.agents, servers: item.servers ?? [] }));
 }
@@ -73,7 +108,7 @@ export async function buildAuditReport(input: AuditReportInput): Promise<AuditRe
   const plugins = await Promise.all(pluginScan.plugins.map(inventoryPlugin));
   // Plugin hooks are shown under their plugin, not as loose files.
   const fileHooks = await readHooks({ homeDir, workspaceFolders: discovery.context.workspaceFolders, platform: discovery.context.platform, codexHome: input.codexHome, copilotHome: input.copilotHome });
-  const hooks = [...fileHooks, ...skillFrontmatterHooks(discovery.skills)];
+  const hooks = [...fileHooks, ...skillFrontmatterHooks(discovery.skills), ...(await subagentFrontmatterHooks(items))];
 
   const scans = await mapWithConcurrency(discovery.skills, SKILL_SCAN_CONCURRENCY, async (skill) => [skill.id, await scanSkillFolder(skill).catch(() => undefined)] as const);
   const skillScans = new Map(scans.filter((entry): entry is readonly [string, SkillScan] => !!entry[1]));

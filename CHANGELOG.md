@@ -16,15 +16,17 @@
 - **Before / after:** take a snapshot, install a plugin, a harness or a setup script, then see what was added, removed or changed: skills, subagents, commands, rules, instruction files, MCP servers, hooks and plugins. Added skills, files and MCP entries can be undone through the usual confirmation, with a backup.
 - **Loaded before you type:** a rough per-agent estimate (characters / 4) of the skill list and the instruction files and rules loaded at launch, next to the documented limits. Docs checked on 3 Dec 2026.
 - **Claude Code plugins:** each plugin's skills, commands, subagents, hooks, MCP servers and `bin/` programs in one card.
-- **One source of truth:** moves project skills to `.agents/skills` and leaves a relative link in `.claude/skills` for Claude Code, behind a modal, with the originals in the backup folder.
+  - Reads the `hooks`, `mcpServers` and `agents` keys of `plugin.json`: file paths, inline values and lists.
+  - Paths that don't start with `./`, leave the plugin (also through a link) or don't exist are skipped and pointed out, never followed. MCP bundles and URLs are listed as not read.
+- **One source of truth:** moves project skills to `.agents/skills` and leaves a relative link in `.claude/skills` for Claude Code, behind a modal, with the originals in the backup folder. A link in `.agents/skills` to the same folder (what *Remove duplicates* leaves) already counts as one source.
 - Command `AI Skills: Open Audit`.
 
 ### New: hooks in the Config tab
 
 - **Read-only list** of hooks for all four agents, with the command each one runs. Docs checked on 3 Dec 2026:
-  - **Claude Code:** settings files, managed settings, skill frontmatter; plugin hooks are listed in the Audit tab.
+  - **Claude Code:** settings files, managed settings, skill and subagent frontmatter (a subagent's hooks run only while it runs); plugin hooks are listed in the Audit tab.
   - **Cursor:** `.cursor/hooks.json`, `~/.cursor/hooks.json` and the enterprise file.
-  - **Codex:** `hooks.json` and `[hooks]` in `config.toml`.
+  - **Codex:** `hooks.json` and `[hooks]` in `config.toml`, in every config layer: `/etc/codex` (`%ProgramData%\OpenAI\Codex` on Windows), `$CODEX_HOME`, and `.codex/` in each folder from the repository root down to the project. Checked against Codex's source code.
   - **Copilot:** `.github/hooks/*.json`, `.github/copilot/settings*.json`, `~/.copilot/hooks` and the project's `.claude/settings*.json`.
 - **Secrets:** commands are masked like MCP arguments.
 
@@ -35,7 +37,7 @@
   - `--fail-on` sets the exit code.
   - `--project-only` skips your home folder and plugins.
 - **Baselines:** `ai-skills-manager snapshot` saves a baseline with paths relative to the project. `check --baseline` then fails when a pull request adds, removes or changes a skill, hook or MCP server.
-- **Packaging:** shipped in the VSIX as `dist/cli.js`. It is not on npm.
+- **Packaging:** shipped in the VSIX as `dist/cli.js`. It is not on npm: the `ai-skills-manager` name there belongs to an unrelated project.
 
 ### Changed
 
