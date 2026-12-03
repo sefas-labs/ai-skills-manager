@@ -1,0 +1,71 @@
+name: Publish
+
+# Pushing a tag v<version> publishes that version to the VS Code Marketplace
+# and Open VSX with Trusted Publishing (OIDC): no tokens are stored in the repo.
+# One-time setup on both registries: README → "Publish".
+# Docs checked 2026-12-03:
+#   https://code.visualstudio.com/api/working-with-extensions/publishing-extension
+#   https://github.com/eclipse/openvsx/wiki/Trusted-Publishing
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Both registries trust this exact workflow file name (publish.yml) and environment.
+    environment: release
+    permissions:
+      contents: write # attach the .vsix to the GitHub release
+      id-token: write # OIDC token exchanged by vsce and ovsx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: The tag matches package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:smoke
+
+      - name: Package the VSIX
+        run: npm run package
+
+      - name: Publish to the VS Code Marketplace
+        run: npx vsce publish --oidc --skip-duplicate --packagePath "ai-skills-manager-${VERSION}.vsix"
+
+      - name: Publish to Open VSX
+        # On the first publish of a private repository, Open VSX asks for a one-time code.
+        env:
+          OVSX_REGISTRATION_CODE: ${{ secrets.OVSX_REGISTRATION_CODE }}
+        run: |
+          code_args=()
+          if [ -n "${OVSX_REGISTRATION_CODE}" ]; then code_args=(--registrationCode "${OVSX_REGISTRATION_CODE}"); fi
+          npx ovsx publish --trusted-publishing --skip-duplicate "${code_args[@]}" --packagePath "ai-skills-manager-${VERSION}.vsix"
+
+      - name: GitHub release with the VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$(awk -v heading="## ${VERSION} " 'index($0, heading) == 1 { found = 1; next } found && /^## / { exit } found { print }' CHANGELOG.md)"
+          gh release create "${GITHUB_REF_NAME}" "ai-skills-manager-${VERSION}.vsix" --title "${GITHUB_REF_NAME}" --notes "${notes:-See CHANGELOG.md}" \
+            || gh release upload "${GITHUB_REF_NAME}" "ai-skills-manager-${VERSION}.vsix" --clobber

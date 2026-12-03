@@ -154,7 +154,7 @@ The **Commands** tab (*AI Skills: Open Slash Commands*) lists what you can type 
 
 ## Development
 
-Requirements: Node 18+ and VS Code 1.90+.
+Requirements: Node 22+ (`@vscode/vsce` 4 and `ovsx` need it) and VS Code 1.90+.
 
 ```bash
 npm install
@@ -190,17 +190,34 @@ Install: `code --install-extension ai-skills-manager-<version>.vsix`, or **Exten
 
 ### Publish
 
-VS Code installs from the Visual Studio Marketplace; Cursor and other VS Code forks install from [Open VSX](https://open-vsx.org). Publish to both, from macOS or Linux (publishing from Windows drops the execute bit).
+VS Code installs from the Visual Studio Marketplace; Cursor and other VS Code forks install from [Open VSX](https://open-vsx.org). Pushing a tag `v<version>` runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which tests, packages and publishes to both with **Trusted Publishing** (OIDC). No token is stored anywhere, and the run attaches the `.vsix` to a GitHub release.
 
-1. **Marketplace (once):** create the publisher named in `package.json` (`publisher`; it can't be renamed later) at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage). Azure DevOps global personal access tokens were retired on 1 December 2026, so `vsce login` with one no longer works: upload the VSIX on that page, or set up Trusted Publishing from GitHub Actions (`vsce publish --oidc`) as described in [Publishing Extensions](https://code.visualstudio.com/api/working-with-extensions/publishing-extension).
-2. **Open VSX (once):** create an [eclipse.org account](https://accounts.eclipse.org/user/register) with your GitHub username, sign in at open-vsx.org with that GitHub account, link it under *Settings → Log in with Eclipse* and accept the Publisher Agreement. Create a token under *Settings → Access Tokens*, then the namespace: `npx ovsx create-namespace <publisher> -p <token>`.
-3. **Each release:** set the version in `package.json` and the date in `CHANGELOG.md`, make sure CI is green, then:
-   ```bash
-   npm run package                          # → ai-skills-manager-<version>.vsix
-   # Marketplace: upload the .vsix at marketplace.visualstudio.com/manage → your publisher → New extension / Update
-   OVSX_PAT=<token> npm run publish:openvsx
-   git tag v<version> && git push --tags
-   ```
+**One-time setup** (docs checked on 3 Dec 2026: [VS Code](https://code.visualstudio.com/api/working-with-extensions/publishing-extension), [Open VSX](https://github.com/eclipse/openvsx/wiki/Trusted-Publishing)):
+
+1. **Marketplace:** [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage) → publisher `sefas-labs` → **Trusted Publishing** → *Create*:
+
+   | Field | Value |
+   |---|---|
+   | Repository owner | `sefas-labs` |
+   | Repository | `ai-skills-manager` |
+   | Workflow | `publish.yml` |
+   | Environment | `release` |
+
+   For a private repository, the workflow has to run within 48 hours of creating the policy.
+2. **Open VSX:** [open-vsx.org → Settings → Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers) → namespace `sefas-labs` → *GitHub Actions*, with the same four values. You need to own the namespace, and the extension needs one active version published with a token (0.3.0 already is). For a private repository, the dialog shows a one-time registration code: save it as the repository secret `OVSX_REGISTRATION_CODE` before the first run.
+3. **GitHub:** *Settings → Environments → New environment* `release`. You can add yourself as a required reviewer, so that every publish waits for your OK.
+
+**Each release:**
+
+```bash
+# 1. Set "version" in package.json and add its section to CHANGELOG.md (## <version> — <date>)
+# 2. Commit and push, and wait for CI to pass
+git tag v<version> && git push origin v<version>
+```
+
+The run fails without publishing anything if the tag doesn't match `package.json`. Publishing an existing version again is skipped (`--skip-duplicate`), so a failed run can be re-run.
+
+**By hand, as a fallback:** `npm run package` produces `ai-skills-manager-<version>.vsix`. Upload it at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage) → *⋯* → *Update*, and run `OVSX_PAT=<token> npm run publish:openvsx` for Open VSX. Publish from macOS or Linux, because publishing from Windows drops the execute bit.
 
 ### Test in Cursor
 
