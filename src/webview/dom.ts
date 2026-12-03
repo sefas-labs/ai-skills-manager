@@ -1,49 +1,87 @@
-/* Tiny DOM helpers shared by the dashboard views. Every value is inserted with
- * textContent or as an attribute, never as HTML. */
-import type { Issue } from '../core/types';
+/* Dashboard webview — dom. Vanilla TypeScript + DOM, no framework: every value from
+ * the host is inserted with textContent, never innerHTML. */
+
 
 export type Child = Node | string | number | null | undefined | false | Child[];
+
 export type Props = Record<string, unknown> | null;
 
+const EVENT_PROP_PREFIX = 'on';
+
+/** Creates an element: `class`, `onX` listeners, form properties, other keys as attributes; strings become text nodes. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Props, ...children: Child[]): HTMLElementTagNameMap[K] {
-  const el = document.createElement(tag);
-  if (props) {
-    for (const [k, v] of Object.entries(props)) {
-      if (v === undefined || v === null || v === false) continue;
-      if (k === 'class') el.className = String(v);
-      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
-      else if (k === 'value') (el as HTMLInputElement).value = String(v);
-      else if (k === 'checked') (el as HTMLInputElement).checked = !!v;
-      else if (k === 'disabled') (el as HTMLButtonElement).disabled = !!v;
-      else el.setAttribute(k, v === true ? '' : String(v));
-    }
+  const element = document.createElement(tag);
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === 'class') element.className = String(value);
+    else if (key.startsWith(EVENT_PROP_PREFIX) && typeof value === 'function') element.addEventListener(key.slice(EVENT_PROP_PREFIX.length).toLowerCase(), value as EventListener);
+    else if (key === 'value') (element as HTMLInputElement).value = String(value);
+    else if (key === 'checked') (element as HTMLInputElement).checked = !!value;
+    else if (key === 'disabled') (element as HTMLButtonElement).disabled = !!value;
+    else element.setAttribute(key, value === true ? '' : String(value));
   }
-  add(el, children);
-  return el;
+  add(element, children);
+  return element;
 }
 
-export function add(el: Node, children: Child[]): void {
-  for (const c of children) {
-    if (c === null || c === undefined || c === false) continue;
-    if (Array.isArray(c)) add(el, c);
-    else el.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
+export function add(parent: Node, children: Child[]): void {
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) continue;
+    if (Array.isArray(child)) add(parent, child);
+    else parent.appendChild(typeof child === 'object' ? child : document.createTextNode(String(child)));
   }
+}
+
+/** Codicon (VS Code's icon font). Decorative: pair it with text or an aria-label. */
+export function icon(name: string, cls = ''): HTMLSpanElement {
+  return h('span', { class: `codicon codicon-${name} ${cls}`.trim(), 'aria-hidden': 'true' });
 }
 
 export function chip(text: string, kind = '', title?: string) {
   return h('span', { class: `chip ${kind}`, title }, text);
 }
 
-export function sevIcon(sev: string) {
-  const map: Record<string, string> = { error: '●', high: '●', warning: '▲', info: 'ℹ' };
-  return h('span', { class: `sev sev-${sev}`, 'aria-label': sev }, map[sev] ?? '•');
+const SEVERITY_ICON: Record<string, string> = { error: 'error', high: 'error', warning: 'warning', info: 'info' };
+
+export function sevIcon(severity: string) {
+  return h('span', { class: `sev sev-${severity}`, role: 'img', 'aria-label': severity }, icon(SEVERITY_ICON[severity] ?? 'circle-filled'));
 }
 
-export function issueList(issues: Issue[]) {
-  if (!issues.length) return h('p', { class: 'muted' }, 'No problems found.');
-  return h('ul', { class: 'issues' }, issues.map((i) => h('li', null, sevIcon(i.severity), h('span', null, i.message))));
+export function button(label: string, onClick: () => void, options: { kind?: 'primary' | 'secondary' | 'danger' | 'link'; disabled?: boolean; title?: string } = {}) {
+  return h('button', { class: `btn ${options.kind ?? 'secondary'}`, onClick, disabled: options.disabled, title: options.title, type: 'button' }, label);
 }
 
-export function button(label: string, onClick: () => void, opts: { kind?: 'primary' | 'secondary' | 'danger' | 'link'; disabled?: boolean; title?: string } = {}) {
-  return h('button', { class: `btn ${opts.kind ?? 'secondary'}`, onClick, disabled: opts.disabled, title: opts.title, type: 'button' }, label);
+/** The CSS defines three placeholder line widths: .w0, .w1 and .w2. */
+const SKELETON_WIDTH_COUNT = 3;
+
+/** Grey placeholder lines while something loads. */
+export function skeleton(lines: number): Node {
+  const line = (index: number) => h('div', { class: `sk-line w${index % SKELETON_WIDTH_COUNT}` });
+  return h('div', { class: 'skeleton', 'aria-hidden': 'true' }, Array.from({ length: lines }, (_, index) => line(index)));
 }
+
+export function select(value: string, options: Array<[string, string]>, onChange: (value: string) => void, label: string) {
+  return h(
+    'label',
+    { class: 'select' },
+    h('span', { class: 'sr' }, label),
+    h(
+      'select',
+      { onChange: (event: Event) => onChange((event.target as HTMLSelectElement).value), 'aria-label': label },
+      options.map(([optionValue, text]) => h('option', { value: optionValue, selected: optionValue === value ? true : undefined }, text)),
+    ),
+  );
+}
+
+export const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export function svg(tag: string, attributes: Record<string, string | number>, ...children: Array<Node | string>): SVGElement {
+  const element = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value));
+  for (const child of children) element.append(child);
+  return element;
+}
+
+/** Shortens `text` to `maxLength` characters, ending in "…" when cut. */
+export const clip = (text: string, maxLength: number) => (text.length > maxLength ? text.slice(0, maxLength - 1) + '…' : text);
+

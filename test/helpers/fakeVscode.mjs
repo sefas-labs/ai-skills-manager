@@ -47,6 +47,7 @@ export function makeFakeVscode(state) {
       showWarningMessage: async (...a) => { state.messages.push(a[0]); return undefined; },
       showErrorMessage: async (...a) => { state.messages.push(a[0]); return undefined; },
       setStatusBarMessage: () => ({ dispose() {} }),
+      createOutputChannel: () => ({ info() {}, warn() {}, error() {}, debug() {}, trace() {}, appendLine() {}, show() {}, dispose() {} }),
       createWebviewPanel: () => {
         const panel = {
           webview: {
@@ -67,7 +68,8 @@ export function makeFakeVscode(state) {
       registerCommand: (id, fn) => { state.commands.set(id, fn); return { dispose() {} }; },
       executeCommand: async (id, ...args) => { state.executed.push([id, ...args]); },
     },
-    env: { clipboard: { writeText: async (t) => { state.clipboard = t; } }, openExternal: async () => true },
+    env: { appName: 'Cursor', clipboard: { writeText: async (t) => { state.clipboard = t; } }, openExternal: async () => true },
+    extensions: { all: [{ id: 'Anthropic.claude-code' }] },
     authentication: { getSession: async () => undefined },
   };
 }

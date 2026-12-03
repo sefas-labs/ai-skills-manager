@@ -19,7 +19,8 @@ import {
 } from '../core/team-config';
 import type { Issue } from '../core/types';
 import type { TeamScope, ViewAgent, ViewTeamFile, ViewTeamState, WebviewToHost } from '../shared/protocol';
-import { button, chip, h, issueList } from './dom';
+import { button, chip, h } from './dom';
+import { issueList } from './skillDetail';
 
 export interface TeamTabHost {
   send(message: WebviewToHost): void;
@@ -151,7 +152,7 @@ function toolbar(host: TeamTabHost, state: ViewTeamState, issues: Issue[]): Node
       'button',
       {
         type: 'button',
-        class: candidate.scope === team.scope ? 'active' : '',
+        class: candidate.scope === team.scope ? 'seg active' : 'seg',
         'aria-pressed': candidate.scope === team.scope ? 'true' : 'false',
         disabled: team.dirty && candidate.scope !== team.scope,
         title: team.dirty ? 'Save or discard your changes first' : candidate.displayPath + (candidate.exists ? '' : ' (not created yet)'),
@@ -169,7 +170,7 @@ function toolbar(host: TeamTabHost, state: ViewTeamState, issues: Issue[]): Node
       'button',
       {
         type: 'button',
-        class: draft.mode === mode ? 'active' : '',
+        class: draft.mode === mode ? 'seg active' : 'seg',
         'aria-pressed': draft.mode === mode ? 'true' : 'false',
         title: mode === 'agent-team' ? 'Each role is a teammate you can watch and talk to. Needs agent teams enabled; costs more tokens.' : 'Each role runs as a subagent and reports back to the lead.',
         onClick: () => edit(host, (target) => {
@@ -185,7 +186,7 @@ function toolbar(host: TeamTabHost, state: ViewTeamState, issues: Issue[]): Node
     'section',
     { class: 'panel team-head' },
     h('div', { class: 'team-title' }, h('h2', null, 'Your team for /team'), h('p', { class: 'muted small' }, 'Who works on each phase. Saved as team.json; the /team skill reads it in Claude Code.')),
-    h('div', { class: 'team-bar' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'Where the team is saved' }, scopeButtons), h('div', { class: 'seg', role: 'group', 'aria-label': 'How roles run' }, modeButtons), h(
+    h('div', { class: 'team-bar' }, h('div', { class: 'segmented', role: 'group', 'aria-label': 'Where the team is saved' }, scopeButtons), h('div', { class: 'segmented', role: 'group', 'aria-label': 'How roles run' }, modeButtons), h(
       'label',
       { class: 'select small' },
       'Fix loops ',

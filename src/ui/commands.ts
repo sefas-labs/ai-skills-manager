@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { buildSlashCommands, CommandFolder, scanCommandFolders, skillCandidates, SlashCommand, SOURCE_LABEL } from '../core/commands';
 import { tildify } from '../core/paths';
-import { PLUGINS_ROOT_ENV, scanClaudePlugins, SettingsFile } from '../core/plugins';
+import { PLUGINS_ROOT_ENV, scanClaudePlugins, SettingsFile } from '../core/plugin-commands';
 import { UserError } from '../core/types';
 import type { DiscoveryResult } from '../core/types';
 import type { ViewCommandsState, ViewSkillNotInClaude, ViewSlashCommand } from '../shared/protocol';
@@ -23,7 +23,7 @@ export class CommandsController {
 
   async state(): Promise<ViewCommandsState> {
     const home = os.homedir();
-    const workspaceFolder = this.service.context_().workspaceFolders[0];
+    const workspaceFolder = this.service.discoveryContext().workspaceFolders[0];
     const result = this.service.current;
     const pluginsRoot = process.env[PLUGINS_ROOT_ENV] || path.join(home, '.claude', 'plugins');
     const personalCommands = path.join(home, '.claude', 'commands');
@@ -42,7 +42,12 @@ export class CommandsController {
       scanCommandFolders(commandFolders),
       scanClaudePlugins({ pluginsRoot, settingsFiles, workspaceFolder }),
     ]);
-    const skills = result ? skillCandidates(result.skills, result.locations, CLAUDE_CODE_PROVIDER_ID) : [];
+    // Discovery also finds plugin skills (installed and synced from claude.ai). The plugin scan reads the
+    // installed ones with their commands, so discovery only adds the plugins that scan doesn't know.
+    const scannedPlugins = new Set(pluginScan.plugins.map((plugin) => plugin.name));
+    const skills = (result ? skillCandidates(result.skills, result.locations, CLAUDE_CODE_PROVIDER_ID) : []).filter(
+      (skill) => skill.source !== 'plugin-skill' || !skill.plugin || !scannedPlugins.has(skill.plugin),
+    );
     const list = buildSlashCommands([...skills, ...commandFiles, ...pluginScan.plugins.flatMap((plugin) => plugin.candidates)]);
 
     const shorten = (file: string | undefined) => (file ? tildify(file, home) : undefined);

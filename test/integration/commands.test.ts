@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { buildSlashCommands, scanCommandFolders } from '../../src/core/commands';
-import { ClaudePlugin, INSTALLED_PLUGINS_FILE, scanClaudePlugins, SettingsFile } from '../../src/core/plugins';
+import { ClaudePlugin, INSTALLED_PLUGINS_FILE, scanClaudePlugins, SettingsFile } from '../../src/core/plugin-commands';
 import { tempDir } from '../helpers/fsFixture';
 
 async function writeFile(file: string, content: string): Promise<void> {

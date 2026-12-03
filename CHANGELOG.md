@@ -1,5 +1,95 @@
 # Changelog
 
+## 0.4.0 — 2026-12-03
+
+Brings in the work from the `feat/v0.3` branch (built in October 2026, never released) on top of 0.3.0. Everything from 0.3.0 (Team, Commands, Remove duplicates) is still there.
+
+### New: dashboard
+
+- **Redesign:**
+  - VS Code's own icons (Codicons). The font ships in the VSIX as an asset and adds no runtime code.
+  - One colour per agent in every view.
+  - The skills list shows coloured dots and an *n/m* indicator.
+  - Loading skeletons, layouts for narrow panels and stronger borders in high contrast.
+- **Tabs:** Overview, **Project**, **Global**, Commands, **Map**, **Config**, Install and Team. The old Skills tab is split into Project (workspace, parent and nested folders) and Global (user and admin).
+- **Overview:**
+  - a health block (*OK/total* ring, agents found, current editor);
+  - a **To do** list where each item has its button;
+  - compact agent cards, and folded empty folders in the matrix;
+  - **Merge suggestions**, with the *Remove all identical duplicates…* button from 0.3.0.
+- **Map tab** (project or global):
+  - skill × agent coverage, with a *Copy to <folder>* button that closes a gap;
+  - an agent → folder → skill diagram in plain SVG.
+- **Skills grouped by where they came from:** each plugin, claude.ai, Cursor built-ins and local plugins, each GitHub repo and each Cursor category folder. A button switches to a flat list.
+- **Agent and editor detection** from files only (PATH, app, `~/.claude.json`, `~/.codex/config.toml`, editor extensions). Agents that aren't installed are hidden until you choose *Show all*.
+- **Stale builds:** the dashboard says so when the extension was updated without a window reload, and an action the host doesn't know shows an error instead of being ignored.
+- **Rendering errors:** a failed render shows the error and a *Retry* button instead of staying on "Scanning…".
+
+### New: install from a catalog
+
+- **Install → Browse catalog:** featured collections (Anthropic, OpenAI, Awesome Copilot, Vercel, Microsoft, Hugging Face, NVIDIA, Superpowers) and **Search GitHub** (Code Search API; needs sign-in).
+- Skills you already have are marked. *Install…* goes through the usual flow: analysis, staging, security review and confirmation.
+- **Where to install** offers two cards, **This project** and **All my projects**, each with a recommended folder. *Choose another folder…* lists the rest.
+
+### New: fix, choose and copy skills
+
+- **Fix problems** (*Fix…*, *Fix all*, or *Fix Problems…* in the tree):
+  - covers name vs. folder, missing `name` or `description`, the `skill.md` case, and broken links;
+  - a modal shows the exact change before it is applied;
+  - every change keeps a backup.
+- **Use this copy…:** when a skill is in several folders, either make the other copies match the chosen one, or move the others to the backup. Identical copies are shown as info, not as conflicts.
+- **Merge suggestions:** keep the smallest set of copies that still reaches the same installed agents, or *Use this version*. *Compare* opens the diff file by file.
+- **Add to Project…** copies a global skill into a project folder. It warns first when the skill is proprietary or synced from claude.ai.
+- **On / off per agent**, each using that agent's documented mechanism:
+  - **Claude Code:** `skillOverrides`;
+  - **Codex:** `[[skills.config]] enabled = false` in `~/.codex/config.toml`;
+  - **Cursor and Copilot:** `disable-model-invocation` / `user-invocable` in `SKILL.md`.
+
+  A modal and a backup come first.
+
+### New: Config tab
+
+- **Inventory** of instructions (`CLAUDE.md`, `AGENTS.md`, nested ones, `copilot-instructions.md`), rules, subagents, commands, prompt files and MCP servers for each agent.
+- **Secrets:** for `env` and `headers` only the names are shown; credential-looking values are hidden.
+- **Editing:**
+  - **New…** creates a rule, subagent or command from a template. It never overwrites: `wx` + `0o644`.
+  - Delete moves the file to the backup.
+  - **MCP:** add a server (stdio, or HTTPS) in each agent's documented format, remove one, or turn one on or off in Codex.
+  - `~/.claude.json` and JSON files with comments are never written.
+
+### New: more skill sources (read-only)
+
+- **Claude Code:**
+  - plugin skills, from `installed_plugins.json` and `enabledPlugins`; setting: `skillsManager.scanPlugins`;
+  - enterprise skills;
+  - plugins synced from claude.ai.
+- **Cursor:** built-in skills, local plugins, and category folders (`skills/<group>/<skill>`).
+- **claude.ai synced skills:** only the signed-in account's skills are listed. Other accounts' folders can be moved to the backup.
+- **`gh skill` updates:** *Update with gh skill…* writes the command into a terminal without running it.
+
+### Changed
+
+- **Commands tab:** plugin skills found by discovery (including plugins synced from claude.ai) run as `/plugin:name`, and are never listed as personal skills.
+- **Team and Commands** use the dashboard's shared segmented control.
+
+### Fixed
+
+- **Frontmatter:** valid multi-line YAML values made a `SKILL.md` invalid, and those skills couldn't be installed. All 1,171 skills in the 8 collections now parse.
+- **Catalog:** it cut `SKILL.md` files over 256 KB. It now uses the same 1 MB limit as install.
+- **Backups:** two backups with the same name in the same millisecond collided. Backup names now carry a random suffix.
+- **Lock file:** two writes at the same time raced. They now run one after the other.
+- **Scroll:** opening or closing a group, or clicking a skill, no longer scrolls the list to the top.
+- **Smoke tests:** the new smoke test files now handle paths with spaces too (`fileURLToPath`).
+
+### Project
+
+- **Webview:** split into modules (`store`, `dom`, `agents`, `skills`, `skillDetail`, `overview`, `map`, `config`, `install`, `catalog`, `commands`, `team`).
+- **Tests:**
+  - webview tests with jsdom, covering every tab, including Commands and Team;
+  - end-to-end modal flows (`test/smoke/flows.test.mjs`).
+- **Readability:** clearer names and named constants. The shared helpers live in `core/safeWrite.ts` and `core/concurrency.ts`.
+- **Fake `vscode` module:** one copy, in `test/helpers/fakeVscode.mjs`, shared by the smoke tests and the screenshot script.
+
 ## 0.3.0 — 2026-12-02
 
 ### New: remove duplicate skills

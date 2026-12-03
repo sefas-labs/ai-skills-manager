@@ -206,6 +206,7 @@ export async function scanCommandFolders(folders: CommandFolder[]): Promise<Comm
 // ---------- skills from the inventory ----------
 
 function skillSource(skill: SkillRecord, location: ResolvedLocation | undefined): CommandSource {
+  if (location?.origin === 'plugin') return 'plugin-skill';
   if (skill.managed === 'synced') return 'synced-skill';
   if (location?.origin === 'nested') return 'nested-skill';
   if (skill.scope === 'workspace') return 'project-skill';
@@ -228,6 +229,7 @@ export function skillCandidates(skills: SkillRecord[], locations: ResolvedLocati
       dirName: skill.dirName !== skill.name ? skill.dirName : undefined,
       file: skill.skillFile || undefined,
       skillId: skill.id,
+      plugin: source === 'plugin-skill' ? (skill.namespace ?? location?.namespace) : undefined,
       nestedIn: source === 'nested-skill' ? location?.appliesTo?.replace(/\\/g, '/') : undefined,
       issues: skill.issues.filter((issue) => issue.severity === 'error'),
     });

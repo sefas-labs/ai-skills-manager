@@ -205,3 +205,19 @@ test('skillCandidates: only the skills Claude Code loads, with the right source 
   assert.equal(byName.get('web')?.skillId, 'project/web');
   assert.deepEqual(byName.get('broken')?.issues.map((issue) => issue.code), ['skill-file-case']);
 });
+
+test('skillCandidates: a skill from a plugin folder runs as /plugin:name, not as a personal skill', () => {
+  const locations = [location('personal'), location('plugin-demo', { origin: 'plugin', namespace: 'demo', readOnly: true })];
+  const skills = [skill('review', 'plugin-demo', { readOnly: true }), skill('review', 'personal')];
+  const candidates = skillCandidates(skills, locations, CLAUDE);
+  assert.deepEqual(
+    candidates.map((entry) => [entry.name, entry.source, entry.plugin]),
+    [
+      ['review', 'plugin-skill', 'demo'],
+      ['review', 'personal-skill', undefined],
+    ],
+  );
+  const list = buildSlashCommands(candidates.map((entry) => ({ ...entry, userInvocable: true })));
+  assert.ok(runs(list.commands, '/review'), 'the personal skill keeps /review');
+  assert.ok(runs(list.commands, '/demo:review'), 'the plugin skill is namespaced, so both run');
+});

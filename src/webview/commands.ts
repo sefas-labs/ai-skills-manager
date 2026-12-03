@@ -4,7 +4,8 @@
  * this view groups and filters it, and offers Copy, Open and Details. */
 import type { CommandSource } from '../core/commands';
 import type { ViewCommandPlugin, ViewCommandsState, ViewSlashCommand, WebviewToHost } from '../shared/protocol';
-import { button, chip, h, issueList, sevIcon } from './dom';
+import { button, chip, h, sevIcon } from './dom';
+import { issueList } from './skillDetail';
 
 export interface CommandsTabHost {
   send(message: WebviewToHost): void;
@@ -148,13 +149,13 @@ function toolbar(host: CommandsTabHost, state: ViewCommandsState, fillList: () =
     }),
     h(
       'div',
-      { class: 'seg', role: 'group', 'aria-label': 'Show' },
+      { class: 'segmented', role: 'group', 'aria-label': 'Show' },
       ...FILTERS.map((filter) =>
         h(
           'button',
           {
             type: 'button',
-            class: view.filter === filter ? 'active' : '',
+            class: view.filter === filter ? 'seg active' : 'seg',
             'aria-pressed': view.filter === filter ? 'true' : 'false',
             onClick: () => {
               view.filter = filter;

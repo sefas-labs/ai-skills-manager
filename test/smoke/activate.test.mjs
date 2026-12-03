@@ -9,38 +9,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { makeFakeVscode } from '../helpers/fakeVscode.mjs';
 
 const require = createRequire(import.meta.url);
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
-function setupFs() {
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'skills-smoke-')));
-  const home = path.join(tmp, 'home');
-  const workspace = path.join(tmp, 'project');
-  const mk = (dir, name, desc = 'A test skill. Use in tests.') => {
-    fs.mkdirSync(path.join(dir, name), { recursive: true });
-    fs.writeFileSync(path.join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${desc}\n---\nBody of ${name}.\n`);
-  };
-  mk(path.join(home, '.claude/skills'), 'global-one');
-  mk(path.join(home, '.agents/skills'), 'global-one', 'A different copy.');
-  mk(path.join(workspace, '.agents/skills'), 'project-skill');
-  fs.mkdirSync(path.join(workspace, '.agents/skills/project-skill/scripts'), { recursive: true });
-  fs.writeFileSync(path.join(workspace, '.agents/skills/project-skill/scripts/run.sh'), 'echo hi\n');
-  // Commands tab: a project command file and an enabled Claude Code plugin.
-  const write = (file, content) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, content);
-  };
-  write(path.join(workspace, '.claude/commands/frontend/component.md'), '---\ndescription: Make a component\n---\nCreate it.\n');
-  const pluginDir = path.join(home, '.claude/plugins/cache/local/demo/1.0.0');
-  write(path.join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'demo@local': [{ scope: 'user', installPath: pluginDir, version: '1.0.0' }] } }));
-  write(path.join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'demo' }));
-  write(path.join(pluginDir, 'skills/review/SKILL.md'), '---\nname: review\ndescription: Review the change.\n---\nReview.\n');
-  write(path.join(pluginDir, 'commands/hello.md'), '---\ndescription: Say hello\n---\nHello.\n');
-  write(path.join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'demo@local': true } }));
-  return { tmp, home, workspace };
-}
+import { makeFakeVscode, root, setupFs } from './harness.mjs';
 
 test('extension activates, lists skills and answers the dashboard handshake', async () => {
   const { tmp, home, workspace } = setupFs();
@@ -93,6 +64,9 @@ test('extension activates, lists skills and answers the dashboard handshake', as
     assert.equal(st.state.skills.length, 3);
     assert.deepEqual(st.state.providers.map((p) => p.id), ['claude-code', 'cursor', 'codex', 'copilot']);
     assert.ok(!JSON.stringify(st.state).includes('accessToken'));
+    assert.deepEqual(st.state.host, { appName: 'Cursor', agentId: 'cursor' });
+    assert.ok(st.state.agents['cursor'].evidence.includes('built into this editor'));
+    assert.ok(st.state.agents['claude-code'].evidence.includes('extension anthropic.claude-code'));
 
     const proj = st.state.skills.find((s) => s.name === 'project-skill');
     await state.send({ type: 'getDetail', skillId: proj.id });
@@ -146,7 +120,20 @@ test('extension activates, lists skills and answers the dashboard handshake', as
     }
     assert.ok(!state.panelMessages.some((m) => m.type === 'error' && m.op !== 'inspect'), 'no team operation failed');
 
-    // Commands tab: after a rescan, the /team skill installed above is a personal command.
+    // Commands tab: a project command file and an enabled Claude Code plugin.
+    const write = (file, content) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+    };
+    write(path.join(workspace, '.claude/commands/frontend/component.md'), '---\ndescription: Make a component\n---\nCreate it.\n');
+    const pluginDir = path.join(home, '.claude/plugins/cache/local/demo/1.0.0');
+    write(path.join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'demo@local': [{ scope: 'user', installPath: pluginDir, version: '1.0.0' }] } }));
+    write(path.join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'demo' }));
+    write(path.join(pluginDir, 'skills/review/SKILL.md'), '---\nname: review\ndescription: Review the change.\n---\nReview.\n');
+    write(path.join(pluginDir, 'commands/hello.md'), '---\ndescription: Say hello\n---\nHello.\n');
+    write(path.join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'demo@local': true } }));
+
+    // After a rescan, the /team skill installed above is a personal command.
     await state.commands.get('skillsManager.refresh')();
     await state.send({ type: 'getCommands' });
     const commands = state.panelMessages.filter((m) => m.type === 'commands').at(-1).commands;
@@ -183,6 +170,72 @@ test('extension activates, lists skills and answers the dashboard handshake', as
     await state.send({ type: 'removeDuplicates' });
     assert.ok(state.messages.includes('No duplicate can be removed safely.'), state.messages.join(' | '));
     assert.ok(fs.existsSync(path.join(home, '.agents/skills/global-one/SKILL.md')));
+  } finally {
+    Module._load = origLoad;
+  }
+});
+
+test('Add to project: dashboard message → picker → confirmation → files copied into the workspace', async () => {
+  const { tmp, home, workspace } = setupFs();
+  process.env.HOME = home;
+  const state = { workspace, commands: new Map(), executed: [], opened: [], messages: [] };
+  const fake = makeFakeVscode(state);
+  const asked = [];
+  fake.window.showQuickPick = async (items, o) => { asked.push(o.title); return items[0]; };
+  fake.window.showInformationMessage = async (msg, opts, ...actions) => { state.messages.push(msg); return opts?.modal ? actions[0] : undefined; };
+  const origLoad = Module._load;
+  Module._load = function (request, ...rest) {
+    if (request === 'vscode') return fake;
+    return origLoad.call(this, request, ...rest);
+  };
+  try {
+    delete require.cache[require.resolve(path.join(root, 'dist/extension.js'))];
+    const ext = require(path.join(root, 'dist/extension.js'));
+    const memento = new Map();
+    await ext.activate({ subscriptions: [], extensionUri: fake.Uri.file(root), globalStorageUri: fake.Uri.file(path.join(tmp, 'storage')), globalState: { get: (k) => memento.get(k), update: async (k, v) => memento.set(k, v) } });
+    await state.commands.get('skillsManager.refresh')();
+    await state.commands.get('skillsManager.openDashboard')();
+    await state.send({ type: 'ready' });
+    const global = state.panelMessages.find((m) => m.type === 'state').state.skills.find((s) => s.scope === 'global');
+    await state.send({ type: 'addToProject', skillId: global.id });
+    assert.match(asked[0], /to the project/);
+    assert.ok(state.messages.some((m) => /^Add ".*" to the project/.test(m)), 'confirmation shown');
+    assert.ok(state.messages.some((m) => /^Added /.test(m)), 'success toast shown');
+    const copied = fs.readdirSync(workspace, { recursive: true }).filter((f) => f.endsWith(`${global.dirName}${path.sep}SKILL.md`));
+    assert.equal(copied.length, 1, `copied into the project: ${copied}`);
+  } finally {
+    Module._load = origLoad;
+  }
+});
+
+test('Use this copy: the other copy is replaced with the chosen version and stops being a conflict', async () => {
+  const { tmp, home, workspace } = setupFs();
+  process.env.HOME = home;
+  const state = { workspace, commands: new Map(), executed: [], opened: [], messages: [] };
+  const fake = makeFakeVscode(state);
+  fake.window.showQuickPick = async (items) => items.find((i) => i.action === 'sync');
+  fake.window.showWarningMessage = async (msg, opts, ...actions) => { state.messages.push(msg); return opts?.modal ? actions[0] : undefined; };
+  const origLoad = Module._load;
+  Module._load = function (request, ...rest) {
+    if (request === 'vscode') return fake;
+    return origLoad.call(this, request, ...rest);
+  };
+  try {
+    delete require.cache[require.resolve(path.join(root, 'dist/extension.js'))];
+    const ext = require(path.join(root, 'dist/extension.js'));
+    const memento = new Map();
+    await ext.activate({ subscriptions: [], extensionUri: fake.Uri.file(root), globalStorageUri: fake.Uri.file(path.join(tmp, 'storage')), globalState: { get: (k) => memento.get(k), update: async (k, v) => memento.set(k, v) } });
+    await state.commands.get('skillsManager.refresh')();
+    await state.commands.get('skillsManager.openDashboard')();
+    await state.send({ type: 'ready' });
+    const st = state.panelMessages.findLast((m) => m.type === 'state').state;
+    const chosen = st.skills.find((s) => s.name === 'global-one' && s.displayDir.includes('.claude'));
+    assert.ok(chosen.issues.some((i) => i.code.startsWith('duplicate:')));
+    await state.send({ type: 'chooseCopy', skillId: chosen.id });
+    assert.ok(state.messages.some((m) => /^Use this copy/.test(m)), 'confirmation shown');
+    assert.match(fs.readFileSync(path.join(home, '.agents/skills/global-one/SKILL.md'), 'utf8'), /A test skill/);
+    const after = state.panelMessages.findLast((m) => m.type === 'state').state.skills.filter((s) => s.name === 'global-one');
+    assert.ok(after.every((s) => !s.issues.some((i) => i.code.startsWith('duplicate:'))), 'no longer a duplicate warning');
   } finally {
     Module._load = origLoad;
   }

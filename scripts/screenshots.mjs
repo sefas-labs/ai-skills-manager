@@ -131,12 +131,14 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const shots = [
   { file: 'overview-dark.png', tab: 'overview', height: 1330 },
-  { file: 'skills-dark.png', tab: 'skills', height: 900, selected: selected.id },
+  { file: 'skills-dark.png', tab: 'project', height: 900, selected: selected.id },
   { file: 'commands-dark.png', tab: 'commands', height: 1000 },
+  { file: 'map-dark.png', tab: 'map', height: 900 },
   { file: 'team-dark.png', tab: 'team', height: 1000, width: 1440 },
 ];
 for (const shot of shots) {
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="${pathToUrl(path.join(root, 'dist/codicons/codicon.css'))}">
 <link rel="stylesheet" href="${pathToUrl(path.join(root, 'media/dashboard.css'))}">
 <style>html { ${vars} } body { background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); margin: 0; padding: 0 20px; }</style>
 </head><body class="vscode-dark">

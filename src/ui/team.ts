@@ -43,7 +43,7 @@ export class TeamController {
   }
 
   private workspaceRoot(): string | undefined {
-    return this.service.context_().workspaceFolders[0];
+    return this.service.discoveryContext().workspaceFolders[0];
   }
 
   private scopes(): TeamScope[] {
