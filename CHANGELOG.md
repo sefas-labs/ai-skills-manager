@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.5.0 — 2026-12-03
+
+### New: Commands for Cursor, Codex and Copilot
+
+- **Agent picker:** the **Commands** tab now has one view per agent. Each view shows what you type to run a skill or a saved prompt in that agent. Docs were checked on 3 Dec 2026:
+  - **Copilot (VS Code):** skills and prompt files run as `/name`. Skills with `user-invocable: false` are listed apart. Prompt files are flagged because they run only in Local sessions.
+  - **Codex:** skills run as `$name`. Custom prompts (`$CODEX_HOME/prompts`) run as `/prompts:name`, and are deprecated.
+  - **Cursor:** skills run as `/name`. Command files in `.cursor/commands` and `~/.cursor/commands` are the older format (⚠️ Cursor's current docs no longer describe these folders).
+- **Name clashes:** none of the three says which entry runs when two share a name, so clashes are marked (*same name*) instead of resolved.
+- **Copy, Open, Details:** work as in the Claude Code view. Copy also accepts `$name`.
+
+### New: edit an MCP server
+
+- **Config → MCP → ✎:**
+  - change a server's name, command and arguments, or URL;
+  - the boxes start from what the file says;
+  - a modal shows the entry before and after;
+  - a backup is kept.
+- **Everything else is kept:**
+  - in JSON: the server's other keys (`env`, `headers`, `tools`, `cwd`) and the order of the servers;
+  - in Codex TOML: `enabled`, other keys and the `.env` sub-tables, which are renamed along with the server.
+- **Never edited:** `~/.claude.json`, JSON with comments, and TOML values spread over several lines. The extension doesn't start MCP servers, so it doesn't check whether one works.
+
+### New: publish from a tag
+
+- **`.github/workflows/publish.yml`:** pushing `v<version>` runs this workflow. It:
+  - checks the tag matches `package.json`;
+  - runs the tests and packages;
+  - publishes to the VS Code Marketplace (`vsce publish --oidc`) and Open VSX (`ovsx publish --trusted-publishing`) with Trusted Publishing, so no tokens are stored;
+  - attaches the `.vsix` to a GitHub release.
+- **Re-runs:** a re-run skips versions already published (`--skip-duplicate`).
+- **Setup:** the one-time steps on both registries are in the README (*Publish*).
+
+### Project
+
+- Dependencies: `@vscode/vsce` 4.1.1, `esbuild` 0.28.2 and a patched `minimatch`. `npm audit` reports 0 vulnerabilities.
+- `ovsx` is a pinned dev dependency. CI and development need Node 22, because vsce 4 and ovsx require it.
+- README: screenshots refreshed, plus the Map tab; the unused `install-light.png` is removed.
+
 ## 0.4.0 — 2026-12-03
 
 Brings in the work from the `feat/v0.3` branch (built in October 2026, never released) on top of 0.3.0. Everything from 0.3.0 (Team, Commands, Remove duplicates) is still there.

@@ -432,14 +432,16 @@ Estas funciones salieron de usar la extensión a diario (18–19 oct 2026):
   - detección de agentes instalados y del editor;
   - on/off con el mecanismo de cada uno;
   - pestaña Map de cobertura;
-  - pestaña Config: instrucciones (también anidadas), reglas, subagentes y custom agents, comandos y prompt files, y MCP; crear y borrar archivos desde plantillas, añadir y quitar servidores MCP, on/off en Codex.
+  - pestaña Config: instrucciones (también anidadas), reglas, subagentes y custom agents, comandos y prompt files, y MCP; crear y borrar archivos desde plantillas, añadir, editar (nombre, comando y argumentos o URL) y quitar servidores MCP, on/off en Codex;
+  - pestaña Commands para Cursor, Codex y Copilot (0.5.0): skills y archivos de comandos o prompts de cada uno, con la sintaxis de su doc (`src/core/agent-commands.ts`, verificado el 3-dic-2026). Los choques de nombre se marcan, porque ninguna de las tres docs dice cuál gana.
 - **Claude Code** (publicado en 0.3.0, 2-dic-2026):
   - Team builder: pestaña Team, skill `/team` y seis agentes en `templates/team/`, modo agent-team. Lee `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` sin editar los settings;
   - pestaña Commands: cada `/comando` del workspace con las reglas de nombres y precedencia de la doc (`src/core/commands.ts`). Los plugins con sus comandos están en `src/core/plugin-commands.ts`, y los skills de plugins que encuentra el inventario (también los sincronizados de claude.ai) se suman como `/plugin:skill`;
   - *Remove all identical duplicates…*: quita copias idénticas o las cambia por un enlace (`src/core/dedupe.ts`).
 - **Calidad:**
-  - 150 tests unitarios y de integración;
-  - 22 smoke: activación, webview en jsdom (todas las pestañas, también Commands y Team) y 5 flujos completos con modales;
+  - 163 tests unitarios y de integración;
+  - 22 smoke: activación, webview en jsdom (todas las pestañas, también Commands por agente y Team) y 5 flujos completos con modales (incluido editar un MCP);
+  - publicación desde un tag con Trusted Publishing (`.github/workflows/publish.yml`);
   - e2e en el editor real;
   - CI en Linux y macOS.
 
@@ -454,15 +456,18 @@ Estas funciones salieron de usar la extensión a diario (18–19 oct 2026):
 - En VS Code y en Cursor, recorrer: Config → New… (regla), Add server… (MCP) y quitarlo; catálogo → Install…; Update… y *Compare Files…*; Add to project; Use this copy; Fix; On/off por agente; Remove; Move to backup… (claude.ai); Config → abrir un archivo.
 - Comprobar en Cursor (Settings → Rules & Skills) que un skill instalado o apagado se refleja.
 - Team builder: una ejecución real de `/team` (subagentes y `--live`), y los modales de la pestaña Team en el editor.
-- Pestaña Commands en el editor real: *Copy*, *Open* y *Details*, con el nuevo diseño.
+- Pestaña Commands en el editor real: *Copy*, *Open* y *Details*, y las vistas de Cursor, Codex y Copilot con datos reales.
+- Config → MCP → editar, en el editor real (cuadros prellenados y modal antes/después).
+- La primera publicación con `publish.yml`: requiere crear antes las políticas de Trusted Publishing en el Marketplace y en Open VSX (README → *Publish*).
 - Revisar la vista en alto contraste y en paneles de menos de 500 px.
 - Probar un proxy con autenticación.
 
 **Parcial / no cubierto:**
-- MCP: no se edita una entrada existente (quitar y volver a añadir), ni `~/.claude.json` (se remite a `claude mcp`), ni JSON con comentarios. On/off solo en Codex.
+- MCP: la edición cubre nombre, comando y argumentos o URL; los valores de `env` y `headers` se editan a mano. No se editan `~/.claude.json` (se remite a `claude mcp`), JSON con comentarios ni valores TOML en varias líneas. On/off solo en Codex. No se comprueba si un servidor funciona: habría que lanzarlo, y la extensión nunca ejecuta servidores MCP.
 - No se cubren las reglas de usuario de Cursor (están en sus settings). ⚠️ La carpeta de skills integrados de Cursor y el layout de plugins sincronizados de claude.ai están observados, no documentados.
 - Solo GitHub. En repos enormes, la instalación avisa del árbol truncado pero no pagina.
-- Pestaña Commands: solo Claude Code. Para los comandos de plugins no se leen los managed settings ni `--plugin-dir` (el inventario de skills sí lee los managed settings). `~/.claude/commands` se lista pero no figura en la doc actual ❓.
+- Pestaña Commands, Cursor: ⚠️ cursor.com/docs redirige ahora a docs.grok.com, que ya no documenta las carpetas de comandos (`.cursor/commands`, `~/.cursor/commands`); se leen las que usaba Cursor. La carpeta `prompts` del perfil de VS Code (Copilot) también es ⚠️ observada. Las carpetas de comandos y prompts se leen solo en su primer nivel.
+- Pestaña Commands, Claude Code: para los comandos de plugins no se leen los managed settings ni `--plugin-dir` (el inventario de skills sí lee los managed settings). `~/.claude/commands` se lista pero no figura en la doc actual ❓.
 
 ---
 
@@ -477,6 +482,7 @@ Prioridad = impacto × demanda ÷ dificultad.
 | **0.3.0** | Publicada el 2-dic-2026 desde `main`: Team builder, pestaña Commands, quitar duplicados, CI | ✅ publicada (Marketplace) |
 | **0.4.0** | Une la rama `feat/v0.3` (oct-2026, nunca publicada): agentes y editor, arreglos, merge y elegir copia, Map, rediseño, catálogo, plugins, enterprise, carpetas de categoría de Cursor, on/off por agente, Config (lectura y edición) | ✅ implementado; falta la prueba manual de C.9 y publicar |
 | 0.4.0 (adelantado) | Editar MCP con backup (añadir, quitar, on/off en Codex); prompt files y custom agents de Copilot; `CLAUDE.md` / `AGENTS.md` anidados; skills de Cursor (integrados y plugins locales) y plugins sincronizados de claude.ai; crear y borrar reglas, subagentes, comandos y prompts desde plantillas | ✅ implementado y con tests; falta la prueba manual |
-| 0.5 | MCP: editar una entrada existente, comprobar disponibilidad solo con acción explícita (lanza procesos), on/off donde se documente | Siguiente |
-| 0.6 | Catálogo: más fuentes (skills.sh si ofrece API), puntuación de calidad, detalle previo a instalar | Integrar en vez de duplicar |
+| **0.5.0** | Commands para Cursor, Codex y Copilot; editar un servidor MCP; publicación desde un tag con Trusted Publishing; dependencias al día | ✅ implementado; falta la prueba manual y la primera publicación con el workflow |
+| 0.6 (MCP) | Comprobar si un servidor MCP responde: solo HTTP y con acción explícita (lanzar un servidor stdio es ejecutar código de terceros, y no se hará); on/off donde se documente | Por decidir |
+| 0.7 | Catálogo: más fuentes (skills.sh si ofrece API), puntuación de calidad, detalle previo a instalar | Integrar en vez de duplicar |
 | Luego | GitLab y Bitbucket, l10n (es/en), núcleo como CLI | |

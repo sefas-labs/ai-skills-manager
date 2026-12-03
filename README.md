@@ -35,12 +35,12 @@ Claude Code, Cursor, Codex and GitHub Copilot read skills (`SKILL.md`) from over
 - **On / off per agent:** Claude Code (`skillOverrides`: on, name only, only `/name`, off), Codex (`[[skills.config]] enabled = false`), and Cursor/Copilot (`disable-model-invocation` / `user-invocable` in the skill, with a warning that it edits the skill). Every change shows the exact file first and keeps a backup.
 - **Config tab:** the instruction files (including nested `CLAUDE.md`/`AGENTS.md`), rules, subagents and Copilot custom agents, commands and prompt files, and MCP servers each agent loads (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`, `.github/instructions`, `.github/agents`, `.github/prompts`, `.mcp.json`, `~/.claude.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, Codex `config.toml`…). MCP environment variables and headers show names only; secret-looking arguments and connection-string passwords are masked.
   - **Create** a rule, subagent, command or prompt file from a per-agent template (never overwrites), or **delete** one to the backup folder.
-  - **Add, remove** (and, for Codex, **enable/disable**) MCP servers, written in each agent's documented format. Every change shows the exact file and entry first and keeps a backup. `~/.claude.json` is left to `claude mcp`, and JSON files with comments are left for you to edit by hand.
+  - **Add, edit, remove** (and, for Codex, **enable/disable**) MCP servers. Editing changes the name, command and arguments, or URL, and keeps the rest of the entry (`env`, `headers`, `enabled`…). Servers are written in each agent's documented format. Every change shows the exact file and entry first and keeps a backup. `~/.claude.json` is left to `claude mcp`, and JSON files with comments are left for you to edit by hand.
 - **Add to project:** one click copies a global skill into the open project's skills folder that reaches the most installed agents.
 - **Copy or move** between folders (global ↔ workspace, `.claude/skills` ↔ `.agents/skills`): before writing, shows which agents gain and lose the skill.
 - **Remove duplicates:** fixes skills that one agent loads twice. See [Duplicates](#duplicates).
 - **Team builder (Claude Code):** a **Team** tab to assemble your workflow visually (an architect, a principal developer, QA, reviewers…) and the `/team` skill that runs it. See [Team builder](#team-builder-claude-code).
-- **Slash commands (Claude Code):** a **Commands** tab lists every `/command` you can type in Claude Code in this workspace: your skills, `.claude/commands` files, enabled plugins and skills synced from claude.ai. When two share a name, it shows which one wins. See [Slash commands](#slash-commands-claude-code).
+- **Commands for each agent:** a **Commands** tab lists what you type to run a skill or a saved prompt in Claude Code, Cursor, Codex and Copilot. For Claude Code that covers your skills, `.claude/commands` files, enabled plugins and skills synced from claude.ai, and when two share a name it shows which one wins. See [Commands](#commands).
 - Side bar, dashboard, light/dark/high-contrast themes, Workspace Trust.
 
 ![Skills tab: every skill, which agents load it, and its checks](docs/images/skills-dark.png)
@@ -129,9 +129,13 @@ In Claude Code:
 
 The `team.json` format is documented in [templates/team/skill/team-format.md](templates/team/skill/team-format.md).
 
-## Slash commands (Claude Code)
+## Commands
 
-The **Commands** tab (*AI Skills: Open Slash Commands*) lists what you can type after `/` in Claude Code in this workspace. It applies the naming rules from [Claude Code's skills docs](https://code.claude.com/docs/en/skills):
+The **Commands** tab (*AI Skills: Open Slash Commands*) has one view per agent: Claude Code, Cursor, Codex and GitHub Copilot.
+
+### Claude Code
+
+The Claude Code view lists what you can type after `/` in Claude Code in this workspace. It applies the naming rules from [Claude Code's skills docs](https://code.claude.com/docs/en/skills):
 
 | Source | You type | Read from |
 |---|---|---|
@@ -151,6 +155,22 @@ The **Commands** tab (*AI Skills: Open Slash Commands*) lists what you can type 
   - anything enabled only through managed settings.
 
 ![Commands tab: everything you can type after / in Claude Code](docs/images/commands-dark.png)
+
+### Cursor, Codex and Copilot
+
+Docs checked on 3 Dec 2026. None of the three says which entry runs when two share a name, so the tab marks the clash (*same name*) instead of choosing one.
+
+| Agent | Skills | Saved prompts | Read from |
+|---|---|---|---|
+| Cursor | `/name` | Command files, `/name` (the older format; `/migrate-to-skills` converts them) | `.cursor/commands`, `~/.cursor/commands` ⚠️. Cursor's current docs no longer describe these folders |
+| Codex | `$name` (or pick one with `/skills`) | Custom prompts, `/prompts:name` (deprecated in favour of skills) | `$CODEX_HOME/prompts` (default `~/.codex/prompts`), top level only |
+| Copilot (VS Code) | `/name`. Skills with `user-invocable: false` are listed apart, because they aren't slash commands | Prompt files, `/name` (the `name` field, or the file name). They run only in Local sessions | `.github/prompts`, and the VS Code profile's `prompts` folder ⚠️ |
+
+The skills are the ones each agent loads, as the Skills tabs show them.
+
+## Map
+
+![Map tab: skill × agent coverage and the agent → folder → skill diagram](docs/images/map-dark.png)
 
 ## Development
 
@@ -231,12 +251,11 @@ The run fails without publishing anything if the tag doesn't match `package.json
 
 ## Known limitations
 
-- MCP: no editing of existing server entries (remove and add again), of `~/.claude.json` (use `claude mcp`) or of JSON files with comments. Enable/disable only for Codex; the other agents do it in their own UI.
+- MCP: editing covers the name, command and arguments, or URL; `env` and `headers` values are edited by hand (their values never reach the dashboard). `~/.claude.json` (use `claude mcp`), JSON files with comments and TOML values spread over several lines are not edited. Enable/disable only for Codex; the other agents do it in their own UI. The extension never starts an MCP server, so it doesn't check whether one works.
 - Not covered: Cursor user rules (kept in its settings), skills contributed by VS Code extensions. Cursor's built-in skills folder and the layout of claude.ai synced plugins were observed on disk, not documented.
 - The Commands tab:
-  - covers Claude Code only;
-  - doesn't read managed settings or `--plugin-dir` for plugin commands. The skill inventory does read managed settings, so a plugin skill can show up while its commands don't;
-  - doesn't walk sub-folders of a plugin's `commands/`, because Claude Code's docs don't say how they are named.
+  - Claude Code: plugin commands don't come from managed settings or `--plugin-dir` (the skill inventory does read managed settings). Sub-folders of a plugin's `commands/` are not walked, because the docs don't say how they are named;
+  - Cursor, Codex and Copilot: command and prompt folders are read at their top level only. Cursor's command folders and Copilot's profile prompt folder are observed, not documented (⚠️). Copilot CLI's own commands are not listed.
 - GitHub only (no GitLab or Bitbucket). In huge repositories the file tree may come back truncated.
 - Every dialog flow is tested end to end with the bundled extension and a simulated editor. A manual pass in the real editors is still listed under *Pendiente de prueba manual* in `docs/ANALISIS.md`.
 - The proxy was verified with `http.proxy` in VS Code 1.140 and Cursor 3.25.9 (based on VS Code 1.128). In older VS Code versions, `fetch` may not honor it.

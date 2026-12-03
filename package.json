@@ -2,7 +2,7 @@
   "name": "ai-skills-manager",
   "displayName": "AI Skills Manager",
   "description": "See which AI agents (Claude Code, Cursor, Codex, Copilot) actually load each Agent Skill, catch conflicts and invalid skills, and install skills from GitHub with a security review.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "sefas-labs",
   "license": "MIT",
   "repository": {
