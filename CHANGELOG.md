@@ -47,7 +47,7 @@
 ### Project
 
 - `repository`, `bugs` and `homepage` in `package.json` (`vsce package` needs them to resolve the README's links).
-- `npm run publish:marketplace` and `npm run publish:openvsx`; release steps in the README.
+- `npm run publish:openvsx`; release steps for the Marketplace and Open VSX in the README.
 - GitHub Actions CI: typecheck, tests, smoke test and packaging on every push and pull request.
 - `npm run screenshots` regenerates the README screenshots from demo data.
 

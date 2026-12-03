@@ -358,8 +358,7 @@
     "package": "vsce package --no-dependencies",
     "package:offline": "node scripts/build.mjs --production && node scripts/package-vsix.mjs",
     "screenshots": "node scripts/build.mjs && node scripts/screenshots.mjs",
-    "publish:marketplace": "vsce publish --no-dependencies",
-    "publish:openvsx": "npm run package && npx --yes ovsx publish ai-skills-manager-$npm_package_version.vsix",
+    "publish:openvsx": "npx --yes ovsx publish ai-skills-manager-$npm_package_version.vsix",
     "vscode:prepublish": "node scripts/build.mjs --production",
     "test:e2e": "node scripts/build.mjs && node test/e2e/run.mjs"
   },
