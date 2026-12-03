@@ -537,6 +537,15 @@ details.merges[open] > summary { margin-bottom: 8px; }
 .audit-finding.sev-row-high { border-left: 3px solid var(--err); padding-left: 8px; }
 .audit-finding.sev-row-warning { border-left: 3px solid var(--warn); padding-left: 8px; }
 .audit-context td { vertical-align: top; }
+.audit-summary { margin: 8px 0 12px; }
+.audit-summary p { margin: 0 0 4px; }
+.audit-summary ul { margin: 0; padding-left: 20px; }
+.audit-group { margin: 8px 0; }
+.audit-group > summary { cursor: pointer; padding: 4px 0; }
+.audit-group .audit-group { margin-left: 4px; }
+.audit-group-actions { margin: 4px 0; }
+.audit-advice { margin: 4px 0; }
+.audit-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
 .cfg-mcp.dim { opacity: 0.6; }
 .audit .cfg-main > .btn:not(.link) { margin-left: auto; }
 .audit h2 .count, .config h2 .count { margin-left: 6px; }

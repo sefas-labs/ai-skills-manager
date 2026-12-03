@@ -17,6 +17,8 @@ export interface Issue {
   message: string;
 }
 
+export type LocationOrigin = 'parent' | 'nested' | 'plugin' | 'built-in';
+
 /** What a provider adapter declares: "I load skills from this directory". */
 export interface ReadLocation {
   path: string;
@@ -32,8 +34,8 @@ export interface ReadLocation {
    * read-only reason shown to the user.
    */
   managedSubdirs?: Record<string, string>;
-  /** 'parent': above the workspace folder, up to the repo root. 'nested': below it. */
-  origin?: 'parent' | 'nested' | 'plugin';
+  /** 'parent': above the workspace folder, up to the repo root. 'nested': below it. 'built-in': shipped with the agent. */
+  origin?: LocationOrigin;
   /** For nested folders: the sub-folder (relative to the workspace folder) the skills belong to. */
   appliesTo?: string;
   /** Skills here are invoked as `<namespace>:<name>` (plugin skills), so they never clash by name. */
@@ -93,7 +95,7 @@ export interface ResolvedLocation {
   readOnlyReason?: string;
   workspaceFolder?: string;
   managedSubdirs?: Record<string, string>;
-  origin?: 'parent' | 'nested' | 'plugin';
+  origin?: LocationOrigin;
   appliesTo?: string;
   /** Readers that also load skills from category sub-folders of this root. */
   recursiveReaders?: ProviderId[];

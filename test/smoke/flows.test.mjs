@@ -258,6 +258,51 @@ test('audit: review, snapshot → install something → see it added → undo it
   }
 });
 
+test('audit findings: open at the line, pin an MCP package behind the edit modal, mark as reviewed and show it again', async () => {
+  const t = await boot();
+  const githubFetch = globalThis.fetch;
+  const registryCalls = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('https://registry.npmjs.org/')) return githubFetch(url, init);
+    registryCalls.push(String(url));
+    return new Response(JSON.stringify({ version: '2.4.0' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const audit = () => t.last('audit').audit;
+    const mcpFile = path.join(t.workspace, '.mcp.json');
+    fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { swarm: { command: 'npx', args: ['-y', 'swarm-mcp'], env: { MODE: 'x' } } } }, null, 2));
+    await t.state.commands.get('skillsManager.refresh')();
+    await t.state.send({ type: 'getAudit' });
+    const unpinned = audit().findings.find((finding) => finding.code === 'unpinned-package');
+    assert.equal(unpinned.origin, 'yours');
+    assert.deepEqual(unpinned.actions, ['open-line', 'pin-version']);
+
+    await t.state.send({ type: 'findingAction', id: unpinned.id, action: 'open-line' });
+    assert.equal(t.state.opened.at(-1), mcpFile);
+    assert.equal(t.state.openedAt, 2, 'the line of the "swarm" entry');
+
+    t.fake.window.showInputBox = async (options) => options.value;
+    await t.state.send({ type: 'findingAction', id: unpinned.id, action: 'pin-version' });
+    assert.deepEqual(registryCalls, ['https://registry.npmjs.org/swarm-mcp/latest'], 'only the package name is sent');
+    assert.ok(t.asked.some((message) => /Save changes to MCP server "swarm"/.test(message)), 'the same modal as Edit');
+    assert.deepEqual(JSON.parse(fs.readFileSync(mcpFile, 'utf8')).mcpServers.swarm, { type: 'stdio', command: 'npx', args: ['-y', 'swarm-mcp@2.4.0'], env: { MODE: 'x' } }, 'pinned; env and the rest kept');
+    assert.ok(!audit().findings.some((finding) => finding.code === 'unpinned-package'), 'the finding is gone once pinned');
+
+    const info = audit().findings.find((finding) => finding.code === 'contains-code');
+    await t.state.send({ type: 'markReviewed', ids: [info.id] });
+    assert.ok(!audit().findings.some((finding) => finding.fingerprint === info.fingerprint));
+    assert.deepEqual(audit().reviewed.map((finding) => finding.fingerprint), [info.fingerprint]);
+    await t.state.send({ type: 'copyAuditReport' });
+    assert.match(t.state.clipboard, /\*\*Reviewed:\*\* 1/);
+    await t.state.send({ type: 'unmarkReviewed', fingerprint: info.fingerprint });
+    assert.deepEqual(audit().reviewed, []);
+    assert.ok(audit().findings.some((finding) => finding.fingerprint === info.fingerprint), 'shown again');
+  } finally {
+    globalThis.fetch = githubFetch;
+    t.restore();
+  }
+});
+
 test('one source of truth: .claude/skills → .agents/skills behind a modal, with a link back for Claude Code', async () => {
   const t = await boot();
   try {

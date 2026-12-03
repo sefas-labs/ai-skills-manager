@@ -23,6 +23,7 @@ import {
   type TemplateSpec,
 } from '../core/editing';
 import { tildify } from '../core/paths';
+import { isValidVersion, latestVersion, pinnedArgs, pinTarget } from '../core/pin';
 import { UserError } from '../core/types';
 import { log } from './log';
 import type { SkillsService } from './service';
@@ -299,37 +300,32 @@ function sameServer(first: NewMcpServer, second: NewMcpServer): boolean {
 }
 
 /** Edits a server's name, command and arguments, or URL; every other key in its entry is kept. */
-export async function editMcp(service: SkillsService, id: string, name: string): Promise<boolean> {
+type McpItem = SkillsService['customizations'][number];
+
+/** The item and server entry to change, or undefined (read-only, gone, untrusted workspace…). */
+async function editableServer(service: SkillsService, id: string, name: string): Promise<{ item: McpItem; flavor: McpFlavor; current: NewMcpServer } | undefined> {
   const item = service.customizations[Number(id)];
   const flavor = item?.mcpFlavor;
   const hasServer = !!item?.servers?.some((server) => server.name === name);
-  if (!flavor || item.readOnlyReason || !hasServer || isProjectFileInUntrustedWorkspace(item.scope)) return false;
-  const home = service.current!.context.homeDir;
-
+  if (!flavor || item.readOnlyReason || !hasServer || isProjectFileInUntrustedWorkspace(item.scope)) return undefined;
   let current: NewMcpServer | undefined;
   try {
     current = await readMcpServer(item.path, flavor, name);
   } catch (error) {
     vscode.window.showErrorMessage((error as Error).message);
-    return false;
+    return undefined;
   }
   if (!current) {
     vscode.window.showErrorMessage(`"${name}" isn't a plain command or URL entry in ${path.basename(item.path)}; edit it by hand.`);
-    return false;
+    return undefined;
   }
-  const server = await askForServer(current);
-  if (!server) return false;
-  try {
-    validateServer(server);
-  } catch (error) {
-    vscode.window.showErrorMessage((error as Error).message);
-    return false;
-  }
-  if (sameServer(server, current)) {
-    vscode.window.showInformationMessage(`Nothing changed in "${name}".`);
-    return false;
-  }
+  return { item, flavor, current };
+}
 
+/** Shows before/after in a modal and saves with a backup. */
+async function confirmAndSaveServer(service: SkillsService, target: { item: McpItem; flavor: McpFlavor; current: NewMcpServer }, name: string, server: NewMcpServer): Promise<boolean> {
+  const { item, flavor, current } = target;
+  const home = service.current!.context.homeDir;
   const agents = service.agentNames(item.agents, '');
   const runsCommand = server.transport === 'stdio' ? `${agents} will run this command when it starts the server. Only use programs you trust.` : `${agents} will connect to this URL.`;
   const detail = [
@@ -352,4 +348,51 @@ export async function editMcp(service: SkillsService, id: string, name: string):
     () => editMcpServer(item.path, flavor, name, server, service.backupDir),
     `Saved "${server.name}". Restart or reload the agent to pick it up.`,
   );
+}
+
+export async function editMcp(service: SkillsService, id: string, name: string): Promise<boolean> {
+  const target = await editableServer(service, id, name);
+  if (!target) return false;
+  const server = await askForServer(target.current);
+  if (!server) return false;
+  try {
+    validateServer(server);
+  } catch (error) {
+    vscode.window.showErrorMessage((error as Error).message);
+    return false;
+  }
+  if (sameServer(server, target.current)) {
+    vscode.window.showInformationMessage(`Nothing changed in "${name}".`);
+    return false;
+  }
+  return confirmAndSaveServer(service, target, name, server);
+}
+
+const REGISTRY_NAME = { npm: 'npm', pypi: 'PyPI' } as const;
+
+/**
+ * Pins the package an MCP server's runner fetches (npx pkg → npx pkg@1.2.3). Asks the
+ * registry for the latest version as a suggestion (only the package name is sent), lets
+ * you change it, then shows the same before/after modal as an edit.
+ */
+export async function pinMcpVersion(service: SkillsService, id: string, name: string): Promise<boolean> {
+  const target = await editableServer(service, id, name);
+  if (!target) return false;
+  const { current } = target;
+  const pin = current.command ? pinTarget(current.command, current.args ?? []) : undefined;
+  if (!pin) {
+    vscode.window.showInformationMessage(`"${name}" doesn't start an unpinned npm or PyPI package; nothing to pin.`);
+    return false;
+  }
+  const registry = REGISTRY_NAME[pin.registry];
+  const latest = await latestVersion(pin);
+  const version = await vscode.window.showInputBox({
+    title: `Pin ${pin.name}`,
+    prompt: latest ? `Latest on ${registry}: ${latest}. Read its release notes if it’s new to you.` : `Couldn’t reach ${registry}: type the version you checked.`,
+    value: latest ?? '',
+    validateInput: (value) => (isValidVersion(value.trim()) ? undefined : 'A version number, like 1.2.3'),
+  });
+  if (!version) return false;
+  const server = { ...current, args: pinnedArgs(current.args ?? [], pin, version.trim()) };
+  return confirmAndSaveServer(service, target, name, server);
 }

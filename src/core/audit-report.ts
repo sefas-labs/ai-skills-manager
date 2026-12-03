@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseFrontmatter } from './frontmatter';
-import { auditConfig, scanSkillFolder, type AuditFinding, type McpSource, type SkillScan } from './audit';
+import { auditConfig, scanSkillFolder, type AuditFinding, type AuditSeverity, type FindingOrigin, type McpSource, type SkillScan } from './audit';
 import { mapWithConcurrency } from './concurrency';
 import { estimateContextCost, measureFiles, type AgentContextCost } from './context-cost';
 import type { CustomizationItem } from './customizations';
@@ -112,7 +112,7 @@ export async function buildAuditReport(input: AuditReportInput): Promise<AuditRe
 
   const scans = await mapWithConcurrency(discovery.skills, SKILL_SCAN_CONCURRENCY, async (skill) => [skill.id, await scanSkillFolder(skill).catch(() => undefined)] as const);
   const skillScans = new Map(scans.filter((entry): entry is readonly [string, SkillScan] => !!entry[1]));
-  const findings = auditConfig({ mcp: mcpSources(items), hooks, plugins, skills: discovery.skills, skillScans });
+  const findings = auditConfig({ mcp: mcpSources(items), hooks, plugins, skills: discovery.skills, skillScans, locations: discovery.locations, pathFor: input.snapshotPath });
   const contextCost = estimateContextCost(input.agents, discovery.skills, items, await measureFiles(items));
   const snapshot = buildSnapshot({ skills: discovery.skills, items, hooks: [...hooks, ...pluginHookFiles(plugins)], plugins }, { pathFor: input.snapshotPath });
   return { plugins, hooks, findings, contextCost, snapshot };
@@ -124,7 +124,13 @@ function pluginHookFiles(plugins: PluginComponents[]): HookFile[] {
     .map((plugin) => ({ path: path.join(plugin.installPath!, 'hooks', 'hooks.json'), scope: 'plugin', agents: ['claude-code'], hooks: plugin.hooks, note: `Plugin ${plugin.name}` }));
 }
 
-const SEVERITY_LABEL: Record<string, string> = { high: 'HIGH', warning: 'warning', info: 'info' };
+const SEVERITY_LABEL: Record<AuditSeverity, string> = { high: 'HIGH', warning: 'warning', info: 'info' };
+const ORIGIN_ORDER: FindingOrigin[] = ['yours', 'plugin', 'provided'];
+export const ORIGIN_TITLE: Record<FindingOrigin, string> = {
+  yours: 'Your setup',
+  plugin: 'Plugins you installed',
+  provided: 'Built into your agents, synced from claude.ai or set by your organization',
+};
 
 export interface ReportFormat {
   /** Shortens paths for display (e.g. with ~). */
@@ -132,14 +138,49 @@ export interface ReportFormat {
   agentName(id: string): string;
 }
 
-/** The findings and the context estimate as Markdown: for an issue, a PR comment or the CLI. */
-export function formatReportMarkdown(report: Pick<AuditReport, 'findings' | 'contextCost'>, format: ReportFormat): string {
+export interface FindingCounts {
+  high: number;
+  warning: number;
+  info: number;
+}
+
+export function countBySeverity(findings: AuditFinding[]): FindingCounts {
+  const counts: FindingCounts = { high: 0, warning: 0, info: 0 };
+  for (const finding of findings) counts[finding.severity]++;
+  return counts;
+}
+
+function countsText(counts: FindingCounts): string {
+  const parts = [counts.high && `${counts.high} high`, counts.warning && `${counts.warning} to check`, counts.info && `${counts.info} info`].filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'nothing';
+}
+
+function findingLines(finding: AuditFinding, format: ReportFormat): string[] {
+  const agents = finding.agents.map(format.agentName).join(', ');
+  const lowered = finding.originalSeverity ? ` (${SEVERITY_LABEL[finding.originalSeverity]} in your own files)` : '';
+  return [
+    `- **${SEVERITY_LABEL[finding.severity]}**${lowered} · ${finding.subject} \`${finding.name}\` — ${finding.message}`,
+    `  ${format.displayPath(finding.path)}${agents ? ` · ${agents}` : ''}${finding.evidence ? ` · \`${finding.evidence}\`` : ''}`,
+    `  What to do: ${finding.advice}`,
+  ];
+}
+
+/**
+ * The findings, grouped by where they come from, and the context estimate as Markdown:
+ * for an issue, a PR comment or the CLI. Reviewed findings are only counted.
+ */
+export function formatReportMarkdown(report: Pick<AuditReport, 'findings' | 'contextCost'> & { reviewedCount?: number }, format: ReportFormat): string {
   const lines: string[] = ['## AI agent setup review', ''];
-  if (!report.findings.length) lines.push('No findings.');
-  for (const finding of report.findings) {
-    const agents = finding.agents.map(format.agentName).join(', ');
-    lines.push(`- **${SEVERITY_LABEL[finding.severity]}** · ${finding.subject} \`${finding.name}\` — ${finding.message}`);
-    lines.push(`  ${format.displayPath(finding.path)}${agents ? ` · ${agents}` : ''}${finding.evidence ? ` · \`${finding.evidence}\`` : ''}`);
+  const byOrigin = (origin: FindingOrigin) => report.findings.filter((finding) => finding.origin === origin);
+  const summary = ORIGIN_ORDER.filter((origin) => origin === 'yours' || byOrigin(origin).length).map((origin) => `**${ORIGIN_TITLE[origin]}:** ${countsText(countBySeverity(byOrigin(origin)))}`);
+  if (report.reviewedCount) summary.push(`**Reviewed:** ${report.reviewedCount} (hidden while unchanged)`);
+  lines.push(summary.join('  \n'));
+  if (!report.findings.length) lines.push('', 'No findings.');
+  for (const origin of ORIGIN_ORDER) {
+    const findings = byOrigin(origin);
+    if (!findings.length) continue;
+    lines.push('', `### ${ORIGIN_TITLE[origin]}`, '');
+    for (const finding of findings) lines.push(...findingLines(finding, format));
   }
   if (report.contextCost.length) {
     lines.push('', '### Loaded before you type (rough estimate, 4 characters ≈ 1 token)', '', '| Agent | Skills listed | Instruction files | ≈ tokens |', '| --- | --- | --- | --- |');

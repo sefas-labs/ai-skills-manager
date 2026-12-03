@@ -184,7 +184,7 @@ export async function cursorSkillRoots(homeDir: string): Promise<ReadLocation[]>
   const roots: ReadLocation[] = [];
   const builtInDir = path.join(homeDir, '.cursor', 'skills-cursor');
   if (await isDirectory(builtInDir)) {
-    roots.push({ path: builtInDir, scope: 'global', label: 'Cursor built-in skills', readOnly: true, readOnlyReason: 'Built into Cursor — Cursor manages these.' });
+    roots.push({ path: builtInDir, scope: 'global', origin: 'built-in', label: 'Cursor built-in skills', readOnly: true, readOnlyReason: 'Built into Cursor — Cursor manages these.' });
   }
   const localPluginsDir = path.join(homeDir, '.cursor', 'plugins', 'local');
   for (const entry of await fs.readdir(localPluginsDir, { withFileTypes: true }).catch(() => [])) {

@@ -441,6 +441,10 @@ Estas funciones salieron de usar la extensión a diario (18–19 oct 2026):
     - ✅ code.visualstudio.com/docs/copilot/customization/hooks (Preview) y docs.github.com/en/copilot/reference/hooks-reference.
 - **Pestaña Audit (0.5.0)** — todo de solo lectura salvo lo que pasa por los modales existentes:
   - revisión de seguridad multi-agente (`src/core/audit.ts`): `curl|sh`, secretos en comandos, `npx`/`uvx` sin versión, `http://` remoto, scripts en skills, `bin/` de plugins, y la revisión de instalación sobre cada SKILL.md. Una frase de inyección entre comillas cuenta como ejemplo (info);
+  - origen de cada hallazgo: lo tuyo, plugins, y lo que viene con los agentes (skills de Cursor, sincronizados de claude.ai, ubicaciones admin). Lo último queda en info salvo `hidden-unicode`, `secret-exfiltration`, `obfuscated-exec` y `destructive-command`. Con datos reales (3-dic-2026): de 3 HIGH y 22 info mezclados a 0 HIGH, 1 info propio, 9 de plugins y 14 de los agentes;
+  - "qué hacer" y acciones: abrir en la línea, ver scripts, fijar versión (✅ `npm` registry `/<pkg>/latest`, ✅ PyPI `/pypi/<pkg>/json`, ✅ `uvx pkg@version` y `--from 'pkg==version'` en docs.astral.sh/uv/guides/tools, 3-dic-2026) y copiar `claude plugin disable` (✅ ayuda de la CLI de Claude Code, 3-dic-2026);
+  - revisados (`src/core/reviewed.ts`): huella sha256 de código, ruta portable, comando y contenido de SKILL.md y scripts; en la extensión en `globalStorage/audit-reviewed.json`, en la CLI con `accept` / `--reviewed`;
+  - regla de ocultamiento partida en dos: ocultar acciones (high) y ocultar un detalle (info). Los dos falsos positivos reales (`automate` de Cursor, `google-workspace` de claude.ai) son ahora tests;
   - antes/después (`src/core/snapshot.ts`): foto en `globalStorage/snapshot.json`; deshacer lo añadido (skills, reglas, subagentes, comandos, entradas MCP) con los mismos modales y backup;
   - coste de contexto por agente (`src/core/context-cost.ts`), caracteres / 4. Límites documentados (3-dic-2026): Claude Code, lista de skills hasta el 1% del contexto y 1.536 caracteres por descripción; Codex, hasta el 2% (8.000 caracteres si no se sabe) y `AGENTS.md` hasta 32 KiB; Copilot y Cursor, sin límite documentado;
   - inventario de plugins de Claude Code (`src/core/plugin-inventory.ts`): carpetas por defecto y claves `agents`/`hooks`/`mcpServers` de `plugin.json` ✅ plugins-reference (3-dic-2026): rutas, valores en línea y listas. Solo se siguen rutas que empiezan por `./` y quedan dentro del plugin (también tras resolver enlaces); los bundles `.mcpb` y las URLs se señalan. ⚠️ El formato de un archivo `.json` de MCP referenciado no aparece en la doc: se lee como `.mcp.json` o como mapa directo;
@@ -451,8 +455,8 @@ Estas funciones salieron de usar la extensión a diario (18–19 oct 2026):
   - pestaña Commands: cada `/comando` del workspace con las reglas de nombres y precedencia de la doc (`src/core/commands.ts`). Los plugins con sus comandos están en `src/core/plugin-commands.ts`, y los skills de plugins que encuentra el inventario (también los sincronizados de claude.ai) se suman como `/plugin:skill`;
   - *Remove all identical duplicates…*: quita copias idénticas o las cambia por un enlace (`src/core/dedupe.ts`).
 - **Calidad:**
-  - 193 tests unitarios y de integración;
-  - 28 smoke: activación, webview en jsdom (todas las pestañas, también Commands por agente, Team, Audit y hooks), 7 flujos completos con modales (editar un MCP, foto y deshacer, un solo origen) y la CLI como proceso;
+  - 200 tests unitarios y de integración;
+  - 29 smoke: activación, webview en jsdom (todas las pestañas, también Commands por agente, Team, Audit y hooks), 8 flujos completos con modales (editar un MCP, foto y deshacer, un solo origen, fijar versión y revisados) y la CLI como proceso;
   - publicación desde un tag con Trusted Publishing (`.github/workflows/publish.yml`);
   - e2e en el editor real (VS Code y Cursor): también Audit → foto, regla nueva, deshacer; un solo origen; copiar el informe;
   - CI en Linux y macOS.

@@ -1,20 +1,27 @@
 import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { MASK } from '../core/customizations';
+import type { AuditFinding } from '../core/audit';
 import { buildAuditReport, formatReportMarkdown, type AuditReport } from '../core/audit-report';
 import type { HookHandler } from '../core/hooks';
 import { isPathInside, pathKey, tildify } from '../core/paths';
 import { pluginMcpClashes } from '../core/plugin-inventory';
+import { emptyReviewed, markReviewed, parseReviewed, splitReviewed, unmarkReviewed, type ReviewedList } from '../core/reviewed';
 import { writeAtomically } from '../core/safeWrite';
 import { diffSnapshots, parseSnapshot, type Snapshot, type SnapshotEntry } from '../core/snapshot';
 import { applyUnify, planUnify, UNIFIED_FOLDER, type UnifyPlan } from '../core/unify';
-import type { ViewAuditState, ViewHook, ViewSnapshotEntry } from '../shared/protocol';
+import type { FindingAction, ViewAuditState, ViewFinding, ViewHook, ViewSnapshotEntry } from '../shared/protocol';
 import { confirmAndUninstall } from './actions';
-import { deleteCustomization, removeMcp } from './editing';
+import { deleteCustomization, pinMcpVersion, removeMcp } from './editing';
 import { log } from './log';
 import type { SkillsService } from './service';
 
 const SNAPSHOT_FILE = 'snapshot.json';
+const REVIEWED_FILE = 'audit-reviewed.json';
+/** Files bigger than this aren't searched for the line of a finding. */
+const MAX_SEARCHED_BYTES = 1024 * 1024;
+const NEEDLE_LENGTH = 40;
 const MOVE_SKILLS = 'Move Skills';
 const STATUS_MESSAGE_MS = 2500;
 const DELETABLE_KINDS: ReadonlySet<string> = new Set(['rule', 'agent', 'command']);
@@ -33,11 +40,70 @@ export class AuditController {
   private openable: string[] = [];
   private lastReport: AuditReport | undefined;
   private lastSnapshot: Snapshot | undefined;
+  /** Findings in the last state, open first: what finding ids point to. */
+  private shownFindings: AuditFinding[] = [];
 
   constructor(private readonly service: SkillsService) {}
 
   private get snapshotFile(): string {
     return path.join(this.service.storageDir, SNAPSHOT_FILE);
+  }
+
+  private get reviewedFile(): string {
+    return path.join(this.service.storageDir, REVIEWED_FILE);
+  }
+
+  private async reviewedList(): Promise<ReviewedList> {
+    const json = await fs.readFile(this.reviewedFile, 'utf8').catch(() => undefined);
+    return (json && parseReviewed(json)) || emptyReviewed();
+  }
+
+  private async saveReviewed(list: ReviewedList): Promise<void> {
+    await fs.mkdir(this.service.storageDir, { recursive: true });
+    await writeAtomically(this.reviewedFile, JSON.stringify(list, null, 2));
+  }
+
+  /** The Claude Code plugin a finding sits in (its install folder), for "copy disable command". */
+  private pluginIdFor(finding: AuditFinding): string | undefined {
+    return this.lastReport?.plugins.find((plugin) => plugin.installPath && isPathInside(finding.path, plugin.installPath, true))?.id;
+  }
+
+  /** Index of the editable config file holding this MCP server, or -1. */
+  private mcpItemIndex(finding: AuditFinding): number {
+    return this.service.customizations.findIndex(
+      (item) => item.kind === 'mcp' && item.path === finding.path && !!item.mcpFlavor && !item.readOnlyReason && !!item.servers?.some((server) => server.name === finding.name),
+    );
+  }
+
+  private actionsFor(finding: AuditFinding): FindingAction[] {
+    const actions: FindingAction[] = [];
+    const inConfigFile = (finding.subject === 'mcp' || finding.subject === 'hook') && finding.origin !== 'plugin';
+    if (finding.line || inConfigFile) actions.push('open-line');
+    if (finding.scripts?.length) actions.push('show-scripts');
+    if (finding.code === 'unpinned-package' && finding.subject === 'mcp' && this.mcpItemIndex(finding) >= 0) actions.push('pin-version');
+    if (finding.origin === 'plugin' && this.pluginIdFor(finding)) actions.push('copy-disable-plugin');
+    return actions;
+  }
+
+  private viewFinding(finding: AuditFinding, index: number): ViewFinding {
+    return {
+      id: String(index),
+      fingerprint: finding.fingerprint,
+      severity: finding.severity,
+      originalSeverity: finding.originalSeverity,
+      origin: finding.origin,
+      code: finding.code,
+      subject: finding.subject,
+      name: finding.name,
+      displayPath: this.display(finding.path),
+      agents: finding.agents,
+      message: finding.message,
+      advice: finding.advice,
+      evidence: finding.evidence,
+      skillId: finding.skillId,
+      openId: finding.subject === 'plugin' ? undefined : this.openId(finding.path),
+      actions: this.actionsFor(finding),
+    };
   }
 
   private home(): string {
@@ -103,15 +169,14 @@ export class AuditController {
     const ownClaudeServers = new Set(this.service.customizations.filter((item) => item.kind === 'mcp' && item.agents.includes('claude-code')).flatMap((item) => item.servers?.map((server) => server.name) ?? []));
     const sameName = pluginMcpClashes(report.plugins, ownClaudeServers);
     const plan = this.unifyPlan();
+    const split = splitReviewed(report.findings, await this.reviewedList());
+    this.shownFindings = [...split.open, ...split.reviewed];
 
     return {
       builtAt: new Date().toISOString(),
       // Absolute paths stay here: the webview gets ~ paths and ids to open.
-      findings: report.findings.map(({ path: findingPath, ...finding }) => ({
-        ...finding,
-        displayPath: display(findingPath),
-        openId: finding.subject === 'plugin' ? undefined : this.openId(findingPath),
-      })),
+      findings: split.open.map((finding, index) => this.viewFinding(finding, index)),
+      reviewed: split.reviewed.map((finding, index) => this.viewFinding(finding, split.open.length + index)),
       plugins: report.plugins.map(({ installPath, ...plugin }) => ({
         ...plugin,
         decidedBy: plugin.decidedBy && display(plugin.decidedBy),
@@ -225,11 +290,73 @@ export class AuditController {
     return outcome.moved.length > 0;
   }
 
+  /** Runs one of a finding's actions. True when something was written (the state needs a refresh). */
+  async runAction(id: string, action: FindingAction): Promise<boolean> {
+    const finding = this.shownFindings[Number(id)];
+    if (!finding || !this.actionsFor(finding).includes(action)) return false;
+    switch (action) {
+      case 'open-line':
+        await this.openAtLine(finding);
+        return false;
+      case 'show-scripts':
+        await this.pickScript(finding);
+        return false;
+      case 'pin-version':
+        return pinMcpVersion(this.service, String(this.mcpItemIndex(finding)), finding.name);
+      case 'copy-disable-plugin': {
+        // ✅ `claude plugin disable [plugin]` (Claude Code CLI help, 2026-12-03).
+        const command = `claude plugin disable ${this.pluginIdFor(finding)}`;
+        await vscode.env.clipboard.writeText(command);
+        vscode.window.setStatusBarMessage(`Copied: ${command}`, STATUS_MESSAGE_MS);
+        return false;
+      }
+    }
+  }
+
+  private async openAtLine(finding: AuditFinding): Promise<void> {
+    const file = finding.file ?? finding.path;
+    const line = finding.line ?? (await lineOf(file, finding.evidence, finding.name));
+    const position = new vscode.Position(Math.max(0, (line ?? 1) - 1), 0);
+    await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true, selection: new vscode.Range(position, position) }).then(undefined, () => undefined);
+  }
+
+  private async pickScript(finding: AuditFinding): Promise<void> {
+    const picked = await vscode.window.showQuickPick(finding.scripts ?? [], { title: `Scripts in ${finding.name}`, placeHolder: 'Opens it as text; nothing runs' });
+    if (!picked) return;
+    const file = path.join(finding.path, picked);
+    if (!isPathInside(file, finding.path)) return;
+    await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true }).then(undefined, () => undefined);
+  }
+
+  async markReviewed(ids: string[]): Promise<void> {
+    const findings = ids.map((id) => this.shownFindings[Number(id)]).filter((finding): finding is AuditFinding => !!finding);
+    if (!findings.length) return;
+    await this.saveReviewed(markReviewed(await this.reviewedList(), findings, (file) => this.display(file)));
+  }
+
+  async unmarkReviewed(fingerprint: string): Promise<void> {
+    await this.saveReviewed(unmarkReviewed(await this.reviewedList(), fingerprint));
+  }
+
   async copyReport(): Promise<void> {
     const report = this.lastReport ?? (await this.report());
     if (!report) return;
-    const markdown = formatReportMarkdown(report, { displayPath: (file) => this.display(file), agentName: (id) => this.service.providerName(id) });
+    const split = splitReviewed(report.findings, await this.reviewedList());
+    const markdown = formatReportMarkdown({ ...report, findings: split.open, reviewedCount: split.reviewed.length }, { displayPath: (file) => this.display(file), agentName: (id) => this.service.providerName(id) });
     await vscode.env.clipboard.writeText(markdown);
     vscode.window.setStatusBarMessage('Copied the review as Markdown.', STATUS_MESSAGE_MS);
   }
+}
+
+/** The line where a config entry starts: found by its command (up to a masked secret) or its name. */
+export async function lineOf(file: string, evidence: string | undefined, name: string): Promise<number | undefined> {
+  const stat = await fs.stat(file).catch(() => null);
+  if (!stat?.isFile() || stat.size > MAX_SEARCHED_BYTES) return undefined;
+  const lines = (await fs.readFile(file, 'utf8').catch(() => '')).split('\n');
+  const needles = [evidence?.split(MASK)[0].trim().slice(0, NEEDLE_LENGTH), `"${name}"`, name].filter((needle): needle is string => !!needle);
+  for (const needle of needles) {
+    const index = lines.findIndex((line) => line.includes(needle));
+    if (index >= 0) return index + 1;
+  }
+  return undefined;
 }

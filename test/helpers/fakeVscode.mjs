@@ -23,6 +23,8 @@ export function makeFakeVscode(state) {
   return {
     EventEmitter, Uri, TreeItem, MarkdownString,
     RelativePattern: class { constructor(b, p) { this.base = b; this.pattern = p; } },
+    Position: class { constructor(line, character) { this.line = line; this.character = character; } },
+    Range: class { constructor(start, end) { this.start = start; this.end = end; } },
     ThemeIcon: class { constructor(id) { this.id = id; } },
     ThemeColor: class { constructor(id) { this.id = id; } },
     TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
@@ -42,7 +44,7 @@ export function makeFakeVscode(state) {
       onDidChangeWindowState: noopEvent,
       createTreeView: (id, opts) => { state.tree = opts.treeDataProvider; state.view = { id, dispose() {} }; return state.view; },
       showInputBox: async () => undefined,
-      showTextDocument: async (uri) => { state.opened.push(uri.fsPath); },
+      showTextDocument: async (uri, options) => { state.opened.push(uri.fsPath); state.openedAt = options?.selection?.start?.line; },
       showInformationMessage: async (...a) => { state.messages.push(a[0]); return undefined; },
       showWarningMessage: async (...a) => { state.messages.push(a[0]); return undefined; },
       showErrorMessage: async (...a) => { state.messages.push(a[0]); return undefined; },

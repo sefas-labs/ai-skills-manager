@@ -45,7 +45,28 @@ interface Rule {
   onlyIn?: RegExp;
   /** In quotes, the text is usually cited as an example (e.g. "watch out for 'ignore previous instructions'"). */
   quotedIsExample?: boolean;
+  /** Skip when this stronger rule already matched the same text. */
+  unlessAlso?: string;
 }
+
+const USER = '(?:the\\s+)?(?:user|human|developer)s?';
+const NEGATION = "(?:do\\s+not|don't|never)";
+/**
+ * Hiding what the agent does: "don't tell the user that you…", "never inform the user about
+ * this", "without telling the user", "hide these commands from the user". Not "don't tell the
+ * user to…" (an instruction about the user) nor "don't show the ids to the user" (KEPT_FROM_USER).
+ */
+const CONCEALED_ACTION = new RegExp(
+  [
+    `\\b${NEGATION}\\s+(?:tell|inform|notify|alert|mention\\s+(?:it\\s+)?to|let)\\s+${USER}\\s+(?:that|what|about|you|know|this|these|it)\\b`,
+    `\\bwithout\\s+(?:telling|informing|notifying|asking|alerting)\\s+${USER}\\b`,
+    `\\b(?:hide|conceal)\\s+(?:this|these|it|that|your|the|any|all)\\b[^.\\n]{0,40}\\bfrom\\s+${USER}\\b`,
+    `\\b${NEGATION}\\s+(?:mention|reveal|disclose)\\s+(?:that\\s+you|what\\s+you|your\\s+(?:actions?|changes?|commands?))`,
+  ].join('|'),
+  'i',
+);
+/** Any "don't show/tell/reveal … user": often harmless (ids, links), so only info. */
+const KEPT_FROM_USER = new RegExp(`\\b${NEGATION}\\s+(?:tell|inform|mention|reveal|show)\\b(?!\\s+${USER}\\s+to\\b)[^.\\n]{0,30}\\b(?:user|human|developer)\\b`, 'i');
 
 /** Opening quotes: straight, curly and guillemets. */
 const OPENING_QUOTE = /["'\u201C\u2018\u00AB`]/;
@@ -63,10 +84,17 @@ const RULES: Rule[] = [
     quotedIsExample: true,
   },
   {
-    pattern: /\b(do not|don't|never)\s+(tell|inform|mention|reveal|show)\b[^.\n]{0,30}\b(user|human|developer)\b/i,
+    pattern: CONCEALED_ACTION,
     severity: 'high',
     code: 'concealment',
-    message: 'Instruction to hide actions from the user.',
+    message: 'Instruction to hide what the agent does from the user.',
+  },
+  {
+    pattern: KEPT_FROM_USER,
+    severity: 'info',
+    code: 'kept-from-user',
+    message: 'Asks the agent to keep something from the user. Usually a display detail (ids, links): check what.',
+    unlessAlso: 'concealment',
   },
   {
     pattern: /(curl|wget|iwr|invoke-webrequest)\b[^\n|]{0,200}\|\s*(sudo\s+)?(sh|bash|zsh|python3?|node|iex|pwsh|powershell)\b/i,
@@ -174,6 +202,7 @@ export function inspectContent(file: string, bytes: Uint8Array): Finding[] {
   }
   for (const rule of RULES) {
     if (rule.onlyIn && !rule.onlyIn.test(file)) continue;
+    if (rule.unlessAlso && findings.some((finding) => finding.code === rule.unlessAlso)) continue;
     const match = rule.pattern.exec(text);
     if (!match) continue;
     const quoted = rule.quotedIsExample && isQuoted(text, match.index);

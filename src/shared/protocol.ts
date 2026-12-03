@@ -181,17 +181,27 @@ export interface ViewPlugin {
   sameNameServers: string[];
 }
 
+export type FindingAction = 'open-line' | 'show-scripts' | 'pin-version' | 'copy-disable-plugin';
+
 export interface ViewFinding {
+  /** Index into the host's list of findings shown: what actions and "reviewed" refer to. */
+  id: string;
+  fingerprint: string;
   severity: 'high' | 'warning' | 'info';
+  /** What it would be in your own files, when the origin lowered it. */
+  originalSeverity?: 'high' | 'warning' | 'info';
+  origin: 'yours' | 'plugin' | 'provided';
   code: string;
   subject: 'mcp' | 'hook' | 'skill' | 'plugin';
   name: string;
   displayPath: string;
   agents: string[];
   message: string;
+  advice: string;
   evidence?: string;
   skillId?: string;
   openId?: string;
+  actions: FindingAction[];
 }
 
 export interface ViewContextCost {
@@ -235,7 +245,10 @@ export interface ViewUnifyPlan {
 
 export interface ViewAuditState {
   builtAt: string;
+  /** Still open. */
   findings: ViewFinding[];
+  /** Marked as reviewed and unchanged since. */
+  reviewed: ViewFinding[];
   plugins: ViewPlugin[];
   hooks: ViewHookFile[];
   context: ViewContextCost[];
@@ -476,6 +489,9 @@ export type WebviewToHost =
   | { type: 'undoSnapshotEntry'; key: string }
   | { type: 'unifySkills' }
   | { type: 'copyAuditReport' }
+  | { type: 'findingAction'; id: string; action: FindingAction }
+  | { type: 'markReviewed'; ids: string[] }
+  | { type: 'unmarkReviewed'; fingerprint: string }
   | { type: 'getTeam' }
   | { type: 'saveTeam'; scope: TeamScope; config: TeamConfig }
   | { type: 'installTeamSkill'; scope: TeamScope }

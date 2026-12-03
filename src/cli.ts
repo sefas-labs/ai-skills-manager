@@ -2,6 +2,7 @@
  * Command line: the same read-only review as the Audit tab, for a terminal or CI.
  *   ai-skills-manager check [folder] [--project-only] [--fail-on high|warning|info|none] [--baseline file] [--json]
  *   ai-skills-manager snapshot [folder] [--project-only] [--out file]
+ *   ai-skills-manager accept [folder] --reviewed file   (marks every current finding as reviewed)
  * Nothing is run: no skill, hook, script or MCP server. Exit codes: 0 fine,
  * 1 findings at or above --fail-on or changes against the baseline, 2 usage error.
  */
@@ -15,6 +16,7 @@ import { discover, readClaudeSyncBucket } from './core/discovery';
 import { isPathInside } from './core/paths';
 import { PLUGINS_ROOT_ENV } from './core/plugin-commands';
 import { BUILTIN_PROVIDERS } from './core/providers';
+import { emptyReviewed, markReviewed, parseReviewed, splitReviewed, type ReviewedList } from './core/reviewed';
 import { diffSnapshots, parseSnapshot, type Snapshot, type SnapshotDiff } from './core/snapshot';
 
 declare const __VERSION__: string;
@@ -30,13 +32,14 @@ export interface CliIo {
 type FailOn = AuditSeverity | 'none';
 
 export interface CliOptions {
-  command: 'check' | 'snapshot' | 'help' | 'version';
+  command: 'check' | 'snapshot' | 'accept' | 'help' | 'version';
   folder: string;
   projectOnly: boolean;
   failOn: FailOn;
   json: boolean;
   baseline?: string;
   out?: string;
+  reviewed?: string;
 }
 
 export const EXIT_OK = 0;
@@ -44,18 +47,20 @@ export const EXIT_FINDINGS = 1;
 export const EXIT_USAGE = 2;
 const SEVERITY_RANK: Record<AuditSeverity, number> = { high: 0, warning: 1, info: 2 };
 const FAIL_ON_VALUES: readonly FailOn[] = ['high', 'warning', 'info', 'none'];
-const COMMANDS = new Set(['check', 'snapshot']);
+const COMMANDS = new Set(['check', 'snapshot', 'accept']);
 const AGENT_NAMES: Record<string, string> = Object.fromEntries(BUILTIN_PROVIDERS.map((provider) => [provider.id, provider.displayName]));
 const HOME_PREFIX = '~/';
 
 export const USAGE = `Usage:
   ai-skills-manager check [folder] [options]     Review what AI agents load here (read-only)
   ai-skills-manager snapshot [folder] [--out f]  Save what they load, to compare later with --baseline
+  ai-skills-manager accept [folder] --reviewed f Mark every current finding as reviewed in file f
 
 Options:
   --project-only        Only the project's files (skip ~/.claude, ~/.cursor, plugins…): use it in CI
   --fail-on <level>     Exit 1 on findings at this level or above: high (default), warning, info, none
   --baseline <file>     Compare with a saved snapshot; exit 1 if anything was added, removed or changed
+  --reviewed <file>     Findings reviewed before (made by "accept"): hidden while their files don't change
   --json                Machine-readable output
   --out <file>          snapshot: write to this file instead of standard output
   -h, --help            This help
@@ -100,6 +105,9 @@ export function parseArgs(argv: string[], cwd: string): CliOptions {
       case '--out':
         options.out = path.resolve(cwd, valueOf(argument, index++));
         break;
+      case '--reviewed':
+        options.reviewed = path.resolve(cwd, valueOf(argument, index++));
+        break;
       default:
         if (argument.startsWith('-')) throw new UsageError(`Unknown option ${argument}.`);
         positional.push(argument);
@@ -108,6 +116,7 @@ export function parseArgs(argv: string[], cwd: string): CliOptions {
   if (positional.length && COMMANDS.has(positional[0])) options.command = positional.shift() as CliOptions['command'];
   if (positional.length > 1) throw new UsageError(`Expected one folder, got: ${positional.join(' ')}.`);
   if (positional.length) options.folder = path.resolve(cwd, positional[0]);
+  if (options.command === 'accept' && !options.reviewed) throw new UsageError('accept needs --reviewed <file>.');
   return options;
 }
 
@@ -185,9 +194,24 @@ async function readBaseline(file: string): Promise<Snapshot> {
   return snapshot;
 }
 
+/** The reviewed list; a missing file is an empty list (accept creates it), anything else unreadable is an error. */
+async function readReviewed(file: string, missingIsEmpty: boolean): Promise<ReviewedList> {
+  const json = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (missingIsEmpty && error.code === 'ENOENT') return undefined;
+    throw new UsageError(`Can't read the reviewed list ${file}.`);
+  });
+  if (json === undefined) return emptyReviewed();
+  const list = parseReviewed(json);
+  if (!list) throw new UsageError(`${file} is not a reviewed list made by "ai-skills-manager accept".`);
+  return list;
+}
+
 async function runCheck(options: CliOptions, io: CliIo): Promise<number> {
   const baseline = options.baseline ? await readBaseline(options.baseline) : undefined;
-  const report = await buildReport(options, io);
+  const reviewedList = options.reviewed ? await readReviewed(options.reviewed, false) : undefined;
+  const fullReport = await buildReport(options, io);
+  const split = splitReviewed(fullReport.findings, reviewedList);
+  const report = { ...fullReport, findings: split.open };
   const diff = baseline ? diffSnapshots(baseline, report.snapshot) : undefined;
   const failing = failingFindings(report.findings, options.failOn);
   const changed = !!diff && diff.added.length + diff.removed.length + diff.changed.length > 0;
@@ -196,9 +220,9 @@ async function runCheck(options: CliOptions, io: CliIo): Promise<number> {
   if (options.json) {
     const findings = report.findings.map((finding) => ({ ...finding, path: display(finding.path) }));
     const contextCost = report.contextCost.map((cost) => ({ ...cost, alwaysLoaded: cost.alwaysLoaded.map((line) => ({ ...line, path: display(line.path) })) }));
-    io.out(JSON.stringify({ findings, contextCost, baseline: diff, failing: failing.length }, null, 2));
+    io.out(JSON.stringify({ findings, reviewed: split.reviewed.length, contextCost, baseline: diff, failing: failing.length }, null, 2));
   } else {
-    io.out(formatReportMarkdown(report, { displayPath: display, agentName: (id) => AGENT_NAMES[id] ?? id }));
+    io.out(formatReportMarkdown({ ...report, reviewedCount: split.reviewed.length }, { displayPath: display, agentName: (id) => AGENT_NAMES[id] ?? id }));
     if (diff) io.out(formatDiff(diff, path.basename(options.baseline!)));
     if (failing.length) io.err(`\n${failing.length} finding(s) at "${options.failOn}" or above.`);
   }
@@ -218,6 +242,18 @@ async function runSnapshot(options: CliOptions, io: CliIo): Promise<number> {
   return EXIT_OK;
 }
 
+async function runAccept(options: CliOptions, io: CliIo): Promise<number> {
+  const file = options.reviewed!;
+  const list = await readReviewed(file, true);
+  const report = await buildReport(options, io);
+  const updated = markReviewed(list, report.findings, (finding) => portablePath(finding, options.folder, io.home));
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, JSON.stringify(updated, null, 2) + '\n');
+  const added = updated.reviewed.length - list.reviewed.length;
+  io.err(`Marked ${added} finding(s) as reviewed in ${file} (${updated.reviewed.length} in all). Read them first: this hides them while their files don't change.`);
+  return EXIT_OK;
+}
+
 export async function main(argv: string[], io: CliIo): Promise<number> {
   try {
     const options = parseArgs(argv, io.cwd);
@@ -231,7 +267,14 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
         return EXIT_OK;
     }
     if (!folderStat?.isDirectory()) throw new UsageError(`${options.folder} is not a folder.`);
-    return options.command === 'snapshot' ? await runSnapshot(options, io) : await runCheck(options, io);
+    switch (options.command) {
+      case 'snapshot':
+        return await runSnapshot(options, io);
+      case 'accept':
+        return await runAccept(options, io);
+      default:
+        return await runCheck(options, io);
+    }
   } catch (error) {
     if (error instanceof UsageError) {
       io.err(`${error.message}\n\n${USAGE}`);

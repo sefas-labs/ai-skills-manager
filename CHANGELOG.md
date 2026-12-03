@@ -13,6 +13,10 @@
   - the install review on every installed SKILL.md (hidden characters, override text, download-and-run).
 
   **Copy as Markdown** for an issue or a pull request.
+- **Findings grouped by origin:** your setup, plugins you installed, and what ships with the agents (built-in Cursor skills, claude.ai synced skills, your organization's files). The last group is folded and stays at info unless the problem is serious (hidden characters, sending secrets, decoded code, deleting your home folder). A summary at the top says whether anything needs you.
+- **What to do** on every finding, and buttons: *Open at the line*, *Show scripts*, *Pin version…* (suggests the latest npm or PyPI version, then the usual before/after modal with a backup) and *Copy disable command* (`claude plugin disable …`).
+- **Mark as reviewed:** hides a finding until its file, command or scripts change (it keeps a fingerprint of their content). *Show again* undoes it.
+- **Hiding from the user:** only an instruction to hide what the agent does ("don't tell the user that you…", "without telling the user") is high. Keeping a detail from the user (ids, links) is info, and "don't tell the user to…" is not flagged. Both cases came from real skills.
 - **Before / after:** take a snapshot, install a plugin, a harness or a setup script, then see what was added, removed or changed: skills, subagents, commands, rules, instruction files, MCP servers, hooks and plugins. Added skills, files and MCP entries can be undone through the usual confirmation, with a backup.
 - **Loaded before you type:** a rough per-agent estimate (characters / 4) of the skill list and the instruction files and rules loaded at launch, next to the documented limits. Docs checked on 3 Dec 2026.
 - **Claude Code plugins:** each plugin's skills, commands, subagents, hooks, MCP servers and `bin/` programs in one card.
@@ -36,6 +40,7 @@
   - Prints Markdown, or JSON with `--json`.
   - `--fail-on` sets the exit code.
   - `--project-only` skips your home folder and plugins.
+- **Reviewed findings:** `ai-skills-manager accept --reviewed <file>` marks the current findings as reviewed; `check --reviewed <file>` hides them while they don't change. The file has portable paths, so it can be committed.
 - **Baselines:** `ai-skills-manager snapshot` saves a baseline with paths relative to the project. `check --baseline` then fails when a pull request adds, removes or changes a skill, hook or MCP server.
 - **Packaging:** shipped in the VSIX as `dist/cli.js`. It is not on npm: the `ai-skills-manager` name there belongs to an unrelated project.
 

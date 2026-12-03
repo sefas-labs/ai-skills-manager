@@ -2,9 +2,9 @@
  * Code plugins, context estimate), a before/after snapshot with undo, and "one source
  * of truth" for project skills. The host builds everything (src/ui/audit.ts); every
  * change goes through its native modals. Hooks are drawn in the Config tab. */
-import type { ViewAuditState, ViewContextCost, ViewFinding, ViewHook, ViewHookFile, ViewPlugin, ViewSnapshotEntry, WebviewToHost } from '../shared/protocol';
+import type { FindingAction, ViewAuditState, ViewContextCost, ViewFinding, ViewHook, ViewHookFile, ViewPlugin, ViewSnapshotEntry, WebviewToHost } from '../shared/protocol';
 import { agentDots } from './agents';
-import { button, chip, h, icon, sevIcon, skeleton } from './dom';
+import { button, chip, h, icon, sevIcon, skeleton, type Child } from './dom';
 
 export interface AuditTabHost {
   send(message: WebviewToHost): void;
@@ -18,10 +18,35 @@ type Sender = Pick<AuditTabHost, 'send'>;
 const view = {
   state: null as ViewAuditState | null,
   requested: false,
+  /** Finding groups the user opened or closed: kept across re-renders. */
+  openGroups: new Map<string, boolean>(),
 };
 
 const SEVERITY_LABEL: Record<ViewFinding['severity'], string> = { high: 'High', warning: 'Check', info: 'Info' };
 const SUBJECT_LABEL: Record<ViewFinding['subject'], string> = { mcp: 'MCP server', hook: 'hook', skill: 'skill', plugin: 'plugin' };
+const ORIGINS: ViewFinding['origin'][] = ['yours', 'plugin', 'provided'];
+const ORIGIN_TITLE: Record<ViewFinding['origin'], string> = {
+  yours: 'Your setup',
+  plugin: 'Plugins you installed',
+  provided: 'Built into your agents, synced or set by your organization',
+};
+const ORIGIN_HINT: Record<ViewFinding['origin'], string> = {
+  yours: 'Your own config files and skills, including skills you copied from others.',
+  plugin: 'You chose these plugins; their files are theirs. Disable a plugin you don’t need.',
+  provided: 'Shipped with Cursor, synced from claude.ai or deployed by your organization. You can’t edit them; only serious problems keep their level here.',
+};
+const ACTION_LABEL: Record<FindingAction, string> = {
+  'open-line': 'Open at the line',
+  'show-scripts': 'Show scripts',
+  'pin-version': 'Pin version…',
+  'copy-disable-plugin': 'Copy disable command',
+};
+const ACTION_TITLE: Record<FindingAction, string> = {
+  'open-line': 'Opens the file as text at that entry; nothing runs',
+  'show-scripts': 'Pick a script to read it as text; nothing runs',
+  'pin-version': 'Suggests the latest version from the registry, then shows the exact change before saving (with a backup)',
+  'copy-disable-plugin': 'Copies “claude plugin disable …” to run in a terminal',
+};
 const KIND_LABEL: Record<ViewSnapshotEntry['kind'], string> = {
   skill: 'Skill',
   instructions: 'Instructions',
@@ -56,7 +81,7 @@ export function refreshAudit(host: Sender): void {
 
 /** High-severity findings, once loaded: shown next to the tab name. */
 export function auditCount(): number | undefined {
-  return view.state?.findings.filter((finding) => finding.severity === 'high').length;
+  return view.state?.findings.filter((finding) => finding.severity === 'high' && finding.origin !== 'provided').length;
 }
 
 // ---------- shared pieces ----------
@@ -117,23 +142,73 @@ export function hooksPanel(host: Sender, shownAgents: Set<string>): Node {
 
 // ---------- security review ----------
 
-function findingRow(host: AuditTabHost, finding: ViewFinding): Node {
+function findingActions(host: AuditTabHost, finding: ViewFinding): Node {
+  const actions = finding.actions.map((action) =>
+    button(ACTION_LABEL[action], () => host.send({ type: 'findingAction', id: finding.id, action }), { kind: 'secondary', title: ACTION_TITLE[action], disabled: action === 'pin-version' && host.busy.has('edit') }),
+  );
   const showSkill = finding.skillId ? button('Show skill', () => host.showSkill(finding.skillId!), { kind: 'link' }) : null;
+  const reviewed = button('Mark as reviewed', () => host.send({ type: 'markReviewed', ids: [finding.id] }), { kind: 'link', title: 'Hides it until the file, command or scripts change' });
+  return h('div', { class: 'audit-actions' }, actions, showSkill, reviewed);
+}
+
+function findingRow(host: AuditTabHost, finding: ViewFinding): Node {
+  const lowered = finding.originalSeverity ? chip(`${SEVERITY_LABEL[finding.originalSeverity]} in your own files`, 'subtle', 'Lowered because the agent ships this file') : null;
   return h(
     'li',
     { class: `cfg-item audit-finding sev-row-${finding.severity}` },
-    h('div', { class: 'cfg-main' }, sevIcon(finding.severity), h('strong', null, SEVERITY_LABEL[finding.severity]), chip(SUBJECT_LABEL[finding.subject], 'subtle'), h('strong', null, finding.name), showSkill),
+    h('div', { class: 'cfg-main' }, sevIcon(finding.severity), h('strong', null, SEVERITY_LABEL[finding.severity]), lowered, chip(SUBJECT_LABEL[finding.subject], 'subtle'), h('strong', null, finding.name)),
     h('div', { class: 'small cfg-desc' }, finding.message),
     finding.evidence ? h('div', { class: 'mono small audit-evidence' }, finding.evidence) : null,
+    h('div', { class: 'small audit-advice' }, h('strong', null, 'What to do: '), finding.advice),
+    findingActions(host, finding),
     h('div', { class: 'row-foot' }, openLink(host, finding.openId, finding.displayPath), agentDots(finding.agents)),
   );
 }
 
-function findingsSummary(findings: ViewFinding[]): Node {
-  if (!findings.length) return h('p', { class: 'muted small' }, icon('pass'), ' Nothing to point out in MCP servers, hooks, skills or plugins.');
+/** A <details> that remembers whether the user opened it. */
+function group(key: string, openByDefault: boolean, summary: Child[], ...content: Child[]): HTMLDetailsElement {
+  const details = h('details', { class: 'audit-group', open: view.openGroups.get(key) ?? openByDefault }, h('summary', null, summary), content);
+  details.addEventListener('toggle', () => view.openGroups.set(key, details.open));
+  return details;
+}
+
+function countText(findings: ViewFinding[]): string {
   const count = (severity: ViewFinding['severity']) => findings.filter((finding) => finding.severity === severity).length;
-  const highCount = count('high');
-  return h('p', { class: 'small' }, chip(`${highCount} high`, highCount ? 'danger' : 'subtle'), ' ', chip(`${count('warning')} to check`, 'subtle'), ' ', chip(`${count('info')} info`, 'subtle'));
+  const parts = [count('high') && `${count('high')} high`, count('warning') && `${count('warning')} to check`, count('info') && `${count('info')} info`].filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'nothing to point out';
+}
+
+function findingsSummary(state: ViewAuditState): Node {
+  const inOrigin = (origin: ViewFinding['origin']) => state.findings.filter((finding) => finding.origin === origin);
+  const needsYou = state.findings.filter((finding) => finding.origin !== 'provided' && finding.severity !== 'info').length;
+  const headline = needsYou
+    ? h('p', null, icon('warning'), ' ', h('strong', null, `${needsYou} finding(s) to look at`), ' in your setup and your plugins.')
+    : h('p', null, icon('pass'), ' ', h('strong', null, 'Nothing needs your attention'), ' in your setup or your plugins.');
+  const rows = ORIGINS.map((origin) => h('li', null, h('strong', null, `${ORIGIN_TITLE[origin]}: `), countText(inOrigin(origin))));
+  if (state.reviewed.length) rows.push(h('li', { class: 'muted' }, `Reviewed: ${state.reviewed.length}, hidden while unchanged`));
+  return h('div', { class: 'audit-summary' }, headline, h('ul', { class: 'small' }, rows));
+}
+
+function originSection(host: AuditTabHost, origin: ViewFinding['origin'], findings: ViewFinding[]): Node | null {
+  if (!findings.length) return null;
+  const important = findings.filter((finding) => finding.severity !== 'info');
+  const info = findings.filter((finding) => finding.severity === 'info');
+  const markInfo = button(`Mark these ${info.length} as reviewed`, () => host.send({ type: 'markReviewed', ids: info.map((finding) => finding.id) }), { kind: 'link', title: 'Read them first: they stay hidden until their files change' });
+  const infoGroup = info.length ? group(`info-${origin}`, false, [`${info.length} for your information`], h('div', { class: 'audit-group-actions' }, markInfo), h('ul', { class: 'cfg-list' }, info.map((finding) => findingRow(host, finding)))) : null;
+  const body = [h('p', { class: 'small muted' }, ORIGIN_HINT[origin]), important.length ? h('ul', { class: 'cfg-list' }, important.map((finding) => findingRow(host, finding))) : null, infoGroup];
+  return group(`origin-${origin}`, origin !== 'provided', [h('strong', null, ORIGIN_TITLE[origin]), ` · ${countText(findings)}`], body);
+}
+
+function reviewedSection(host: AuditTabHost, reviewed: ViewFinding[]): Node | null {
+  if (!reviewed.length) return null;
+  const rows = reviewed.map((finding) =>
+    h(
+      'li',
+      { class: 'cfg-item' },
+      h('div', { class: 'cfg-main' }, sevIcon(finding.severity), chip(SUBJECT_LABEL[finding.subject], 'subtle'), h('strong', null, finding.name), h('span', { class: 'small muted' }, finding.message), button('Show again', () => host.send({ type: 'unmarkReviewed', fingerprint: finding.fingerprint }), { kind: 'link' })),
+    ),
+  );
+  return group('reviewed', false, [`${reviewed.length} reviewed`], h('p', { class: 'small muted' }, 'They come back on their own when the file, command or scripts change.'), h('ul', { class: 'cfg-list' }, rows));
 }
 
 function findingsPanel(host: AuditTabHost, state: ViewAuditState): Node {
@@ -143,8 +218,9 @@ function findingsPanel(host: AuditTabHost, state: ViewAuditState): Node {
     { class: 'panel' },
     h('h2', null, icon('shield'), ' Security review', h('span', { class: 'h2-actions' }, copyButton)),
     h('p', { class: 'small muted' }, 'Unpinned packages, download-and-run commands, secrets in commands, plain http and scripts inside skills, across all four agents. Heuristics: a finding means "look at this", not "this is malware".'),
-    findingsSummary(state.findings),
-    state.findings.length ? h('ul', { class: 'cfg-list' }, state.findings.map((finding) => findingRow(host, finding))) : null,
+    findingsSummary(state),
+    ORIGINS.map((origin) => originSection(host, origin, state.findings.filter((finding) => finding.origin === origin))),
+    reviewedSection(host, state.reviewed),
   );
 }
 

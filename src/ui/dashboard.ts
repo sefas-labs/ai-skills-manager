@@ -354,6 +354,17 @@ export class DashboardPanel implements vscode.Disposable {
           return await this.pushAudit();
         case 'copyAuditReport':
           return await this.audit.copyReport();
+        case 'findingAction': {
+          const changed = await this.withBusy('edit', () => this.audit.runAction(message.id, message.action));
+          if (changed) await this.pushAudit();
+          return;
+        }
+        case 'markReviewed':
+          await this.audit.markReviewed(message.ids);
+          return await this.pushAudit();
+        case 'unmarkReviewed':
+          await this.audit.unmarkReviewed(message.fingerprint);
+          return await this.pushAudit();
         case 'getTeam':
           return await this.pushTeam();
         case 'saveTeam': {
