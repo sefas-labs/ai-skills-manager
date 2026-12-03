@@ -83,3 +83,30 @@ function pluginHookFiles(plugins: PluginComponents[]): HookFile[] {
     .filter((plugin) => plugin.enabled && plugin.installPath && plugin.hooks.length)
     .map((plugin) => ({ path: path.join(plugin.installPath!, 'hooks', 'hooks.json'), scope: 'plugin', agents: ['claude-code'], hooks: plugin.hooks, note: `Plugin ${plugin.name}` }));
 }
+
+const SEVERITY_LABEL: Record<string, string> = { high: 'HIGH', warning: 'warning', info: 'info' };
+
+export interface ReportFormat {
+  /** Shortens paths for display (e.g. with ~). */
+  displayPath(file: string): string;
+  agentName(id: string): string;
+}
+
+/** The findings and the context estimate as Markdown: for an issue, a PR comment or the CLI. */
+export function formatReportMarkdown(report: Pick<AuditReport, 'findings' | 'contextCost'>, format: ReportFormat): string {
+  const lines: string[] = ['## AI agent setup review', ''];
+  if (!report.findings.length) lines.push('No findings.', '');
+  for (const finding of report.findings) {
+    const agents = finding.agents.map(format.agentName).join(', ');
+    lines.push(`- **${SEVERITY_LABEL[finding.severity]}** · ${finding.subject} \`${finding.name}\` — ${finding.message}`);
+    lines.push(`  ${format.displayPath(finding.path)}${agents ? ` · ${agents}` : ''}${finding.evidence ? ` · \`${finding.evidence}\`` : ''}`);
+  }
+  if (report.contextCost.length) {
+    lines.push('', '### Loaded before you type (rough estimate, 4 characters ≈ 1 token)', '', '| Agent | Skills listed | Instruction files | ≈ tokens |', '| --- | --- | --- | --- |');
+    for (const cost of report.contextCost) {
+      lines.push(`| ${format.agentName(cost.agent)} | ${cost.skillCount} | ${cost.alwaysLoaded.length} | ${cost.estimatedTokens.toLocaleString('en-US')} |`);
+    }
+  }
+  lines.push('', '_Made with AI Skills Manager. Read-only: nothing was run._');
+  return lines.join('\n');
+}

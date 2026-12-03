@@ -10,6 +10,7 @@ import { mapView } from './map';
 import { configView } from './config';
 import { commandCount, commandsView, onCommandsState, refreshCommands } from './commands';
 import { onTeamSaved, onTeamState, refreshTeam, teamView } from './team';
+import { auditCount, auditView, onAuditState, refreshAudit } from './audit';
 import { selectSkill } from './skills';
 
 declare const __BUILD_ID__: string;
@@ -23,12 +24,14 @@ const TABS: Array<{ id: Tab; label: string; icon: string }> = [
   { id: 'commands', label: 'Commands', icon: 'symbol-keyword' },
   { id: 'map', label: 'Map', icon: 'type-hierarchy' },
   { id: 'config', label: 'Config', icon: 'settings-gear' },
+  { id: 'audit', label: 'Audit', icon: 'shield' },
   { id: 'install', label: 'Install', icon: 'cloud-download' },
   { id: 'team', label: 'Team', icon: 'organization' },
 ];
 
 const teamHost = { send, render: () => render(), busy };
 const commandsHost = { send, render: () => render(), showSkill: (skillId: string) => showSkillFromAnotherTab(skillId) };
+const auditHost = { send, busy, showSkill: (skillId: string) => showSkillFromAnotherTab(skillId) };
 
 /** Opens a skill in its skills tab, clearing the filters so it is in the list. */
 function showSkillFromAnotherTab(skillId: string): void {
@@ -44,6 +47,10 @@ function tabCount(tab: Tab): string {
   if (tab === 'commands') {
     const count = commandCount();
     if (count !== undefined) return ` (${count})`;
+  }
+  if (tab === 'audit') {
+    const highCount = auditCount();
+    if (highCount) return ` (${highCount})`;
   }
   return '';
 }
@@ -188,6 +195,8 @@ export function body(): Node {
       return configView();
     case 'commands':
       return commandsView(commandsHost);
+    case 'audit':
+      return auditView(auditHost);
     case 'team':
       return teamView(teamHost);
     default:
@@ -218,6 +227,7 @@ function onState(state: ViewState): void {
   // A rescan can mean new agents or skills on disk: the Team and Commands tabs re-read their side.
   if (persisted.tab === 'team') refreshTeam(teamHost);
   if (persisted.tab === 'commands') refreshCommands(commandsHost);
+  if (persisted.tab === 'audit' || persisted.tab === 'config') refreshAudit(auditHost);
 }
 
 /** Returns true when the message already rendered (and render() must not run again). */
@@ -269,6 +279,9 @@ window.addEventListener('message', (event: MessageEvent<HostToWebview>) => {
       break;
     case 'commands':
       onCommandsState(message.commands);
+      break;
+    case 'audit':
+      onAuditState(message.audit);
       break;
     case 'team':
       onTeamState(message.team);

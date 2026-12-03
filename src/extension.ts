@@ -41,6 +41,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Intern
   command('skillsManager.openDashboard', () => DashboardPanel.show(context, service, { type: 'focus', tab: 'overview' }));
   command('skillsManager.openTeam', () => DashboardPanel.show(context, service, { type: 'focus', tab: 'team' }));
   command('skillsManager.openCommands', () => DashboardPanel.show(context, service, { type: 'focus', tab: 'commands' }));
+  command('skillsManager.openAudit', () => DashboardPanel.show(context, service, { type: 'focus', tab: 'audit' }));
   command('skillsManager.refresh', () => service.refresh());
   command('skillsManager.installFromGitHub', async (url?: unknown) => {
     const input = typeof url === 'string' ? url : await askForGitHubUrl();

@@ -82,6 +82,12 @@
         "icon": "$(symbol-keyword)"
       },
       {
+        "command": "skillsManager.openAudit",
+        "title": "Open Audit (security review, plugins, hooks, before/after)",
+        "category": "AI Skills",
+        "icon": "$(shield)"
+      },
+      {
         "command": "skillsManager.refresh",
         "title": "Refresh",
         "category": "AI Skills",

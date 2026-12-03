@@ -144,6 +144,106 @@ export interface ViewAgentCommands {
   folders: string[];
 }
 
+export interface ViewHook {
+  event: string;
+  matcher?: string;
+  type: string;
+  command?: string;
+  url?: string;
+}
+
+export interface ViewHookFile {
+  /** Index into the host's list of openable files. */
+  id: string;
+  displayPath: string;
+  scope: 'project' | 'local' | 'user' | 'admin' | 'plugin';
+  agents: string[];
+  note?: string;
+  unreadable?: string;
+  hooks: ViewHook[];
+}
+
+export interface ViewPlugin {
+  id: string;
+  name: string;
+  version?: string;
+  enabled: boolean;
+  decidedBy?: string;
+  openId?: string;
+  skills: string[];
+  commands: string[];
+  agents: string[];
+  hooks: ViewHook[];
+  mcpServers: Array<{ name: string; command?: string; url?: string }>;
+  binFiles: string[];
+  notes: string[];
+  /** Its MCP server names that are also in your own config files for Claude Code. */
+  sameNameServers: string[];
+}
+
+export interface ViewFinding {
+  severity: 'high' | 'warning' | 'info';
+  code: string;
+  subject: 'mcp' | 'hook' | 'skill' | 'plugin';
+  name: string;
+  displayPath: string;
+  agents: string[];
+  message: string;
+  evidence?: string;
+  skillId?: string;
+  openId?: string;
+}
+
+export interface ViewContextCost {
+  agent: string;
+  agentName: string;
+  skillCount: number;
+  skillChars: number;
+  skillsLeftOut: number;
+  alwaysLoaded: Array<{ label: string; displayPath: string; chars: number }>;
+  onDemand: { count: number; chars: number };
+  mcpServers: number;
+  totalChars: number;
+  estimatedTokens: number;
+  limits: string[];
+}
+
+export interface ViewSnapshotEntry {
+  key: string;
+  kind: 'skill' | 'instructions' | 'rule' | 'agent' | 'command' | 'mcp' | 'hook' | 'plugin';
+  label: string;
+  displayPath: string;
+  agents: string[];
+  detail?: string;
+  /** What Undo does for an added entry; absent when it can only be opened. */
+  undo?: 'remove-skill' | 'move-file-to-backup' | 'remove-mcp-entry';
+}
+
+export interface ViewSnapshotState {
+  takenAt?: string;
+  added: ViewSnapshotEntry[];
+  removed: ViewSnapshotEntry[];
+  changed: Array<{ before: ViewSnapshotEntry; now: ViewSnapshotEntry }>;
+  /** Entries in the current scan, for the "nothing changed" message. */
+  current: number;
+}
+
+export interface ViewUnifyPlan {
+  moves: Array<{ name: string; from: string; linkBack: boolean; agentsGained: string[] }>;
+  skipped: Array<{ name: string; displayDir: string; reason: string }>;
+}
+
+export interface ViewAuditState {
+  builtAt: string;
+  findings: ViewFinding[];
+  plugins: ViewPlugin[];
+  hooks: ViewHookFile[];
+  context: ViewContextCost[];
+  snapshot: ViewSnapshotState;
+  /** Absent without a workspace folder (or when no agent reads .agents/skills). */
+  unify?: ViewUnifyPlan;
+}
+
 export interface ViewSkill {
   id: string;
   name: string;
@@ -310,7 +410,8 @@ export interface ViewSkillDetail {
 
 export type HostToWebview =
   | { type: 'state'; state: ViewState }
-  | { type: 'focus'; tab?: 'overview' | 'skills' | 'commands' | 'install' | 'team'; skillId?: string; url?: string; autoInspect?: boolean }
+  | { type: 'focus'; tab?: 'overview' | 'skills' | 'commands' | 'install' | 'team' | 'audit'; skillId?: string; url?: string; autoInspect?: boolean }
+  | { type: 'audit'; audit: ViewAuditState }
   | { type: 'commands'; commands: ViewCommandsState }
   | { type: 'team'; team: ViewTeamState }
   | { type: 'teamSaved'; scope: TeamScope }
@@ -368,6 +469,13 @@ export type WebviewToHost =
   | { type: 'openCommandFile'; file: string }
   | { type: 'copyCommand'; command: string }
   | { type: 'openCommandsDocs' }
+  | { type: 'getAudit' }
+  | { type: 'openAuditFile'; id: string }
+  | { type: 'takeSnapshot' }
+  | { type: 'clearSnapshot' }
+  | { type: 'undoSnapshotEntry'; key: string }
+  | { type: 'unifySkills' }
+  | { type: 'copyAuditReport' }
   | { type: 'getTeam' }
   | { type: 'saveTeam'; scope: TeamScope; config: TeamConfig }
   | { type: 'installTeamSkill'; scope: TeamScope }

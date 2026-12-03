@@ -13,6 +13,7 @@ import { UserError } from '../core/types';
 import type { FixId } from '../core/fixes';
 import type { HostToWebview, ViewInspection, WebviewToHost } from '../shared/protocol';
 import { confirmAndUninstall, copySkillPath, getGitHubToken, makeGitHubClient, openSkillFile, revealSkill } from './actions';
+import { AuditController } from './audit';
 import { CommandsController } from './commands';
 import type { SkillsService } from './service';
 import { TeamController } from './team';
@@ -147,6 +148,7 @@ export class DashboardPanel implements vscode.Disposable {
   private pending: HostToWebview[] = [];
   private readonly team: TeamController;
   private readonly commands: CommandsController;
+  private readonly audit: AuditController;
 
   /** Last render error reported by the webview, if any. */
   lastClientError: string | undefined;
@@ -174,6 +176,7 @@ export class DashboardPanel implements vscode.Disposable {
     panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'icon.svg');
     this.team = new TeamController(service, vscode.Uri.joinPath(context.extensionUri, 'templates', 'team').fsPath);
     this.commands = new CommandsController(service);
+    this.audit = new AuditController(service);
     panel.webview.html = this.html();
     this.disposables.push(
       panel.onDidDispose(() => this.dispose()),
@@ -333,6 +336,24 @@ export class DashboardPanel implements vscode.Disposable {
           return await this.commands.copy(message.command);
         case 'openCommandsDocs':
           return await this.commands.openDocs();
+        case 'getAudit':
+          return await this.pushAudit();
+        case 'openAuditFile':
+          return await this.audit.openFile(message.id);
+        case 'takeSnapshot':
+          await this.withBusy('snapshot', () => this.audit.takeSnapshot());
+          return await this.pushAudit();
+        case 'clearSnapshot':
+          await this.audit.clearSnapshot();
+          return await this.pushAudit();
+        case 'undoSnapshotEntry':
+          await this.withBusy('edit', () => this.audit.undo(message.key));
+          return await this.pushAudit();
+        case 'unifySkills':
+          await this.withBusy('unify', () => this.audit.unify());
+          return await this.pushAudit();
+        case 'copyAuditReport':
+          return await this.audit.copyReport();
         case 'getTeam':
           return await this.pushTeam();
         case 'saveTeam': {
@@ -368,6 +389,11 @@ export class DashboardPanel implements vscode.Disposable {
 
   private async pushCommands(): Promise<void> {
     this.post({ type: 'commands', commands: await this.commands.state() });
+  }
+
+  private async pushAudit(): Promise<void> {
+    const audit = await this.withBusy('audit', () => this.audit.state());
+    if (audit) this.post({ type: 'audit', audit });
   }
 
   private async pushTeam(): Promise<void> {

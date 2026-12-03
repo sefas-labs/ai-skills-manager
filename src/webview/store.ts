@@ -15,7 +15,7 @@ export const ui = {
   staleHost: false,
 };
 
-export type Tab = 'overview' | 'project' | 'global' | 'commands' | 'map' | 'config' | 'install' | 'team';
+export type Tab = 'overview' | 'project' | 'global' | 'commands' | 'map' | 'config' | 'audit' | 'install' | 'team';
 
 export type SkillsTab = 'project' | 'global';
 

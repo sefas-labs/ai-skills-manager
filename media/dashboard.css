@@ -528,3 +528,13 @@ details.merges[open] > summary { margin-bottom: 8px; }
 .cmd-note { font-size: 0.88em; margin-top: 2px; }
 .cmd-note.warn { color: var(--warn); }
 .plugin-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Audit tab */
+.audit-hooks { list-style: none; margin: 4px 0 0; padding: 0; }
+.audit-hook { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 2px 0; }
+.audit-hook .mono { word-break: break-all; }
+.audit-evidence { margin: 4px 0; padding: 4px 8px; border-radius: var(--radius); background: var(--vscode-textCodeBlock-background, color-mix(in srgb, var(--border) 40%, transparent)); word-break: break-all; }
+.audit-finding.sev-row-high { border-left: 3px solid var(--err); padding-left: 8px; }
+.audit-finding.sev-row-warning { border-left: 3px solid var(--warn); padding-left: 8px; }
+.audit-context td { vertical-align: top; }
+.cfg-mcp.dim { opacity: 0.6; }

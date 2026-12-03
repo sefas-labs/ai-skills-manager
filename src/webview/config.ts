@@ -5,6 +5,7 @@ import type { ViewCustomization } from '../shared/protocol';
 import { busy, send, ui } from './store';
 import { button, chip, h, icon } from './dom';
 import { agentDots, providerName, shown } from './agents';
+import { hooksPanel } from './audit';
 
 type Kind = ViewCustomization['kind'];
 type McpServer = NonNullable<ViewCustomization['servers']>[number];
@@ -168,6 +169,7 @@ export function configView(): Node {
         items.filter((item) => item.kind === section.kind),
       ),
     ),
+    hooksPanel({ send }, shownAgents),
     h(
       'p',
       { class: 'small muted' },
