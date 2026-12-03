@@ -38,6 +38,7 @@
 - Dependencies: `@vscode/vsce` 4.1.1, `esbuild` 0.28.2 and a patched `minimatch`. `npm audit` reports 0 vulnerabilities.
 - `ovsx` is a pinned dev dependency. CI and development need Node 22, because vsce 4 and ovsx require it.
 - README: screenshots refreshed, plus the Map tab; the unused `install-light.png` is removed.
+- Building, testing and publishing moved from the README (which is the Marketplace page) to `CONTRIBUTING.md`.
 
 ## 0.4.0 — 2026-12-03
 

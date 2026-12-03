@@ -172,82 +172,9 @@ The skills are the ones each agent loads, as the Skills tabs show them.
 
 ![Map tab: skill × agent coverage and the agent → folder → skill diagram](docs/images/map-dark.png)
 
-## Development
+## Contributing
 
-Requirements: Node 22+ (`@vscode/vsce` 4 and `ovsx` need it) and VS Code 1.90+.
-
-```bash
-npm install
-npm run build        # esbuild → dist/
-npm test             # unit + integration tests (Node test runner, simulated GitHub)
-npm run test:smoke   # loads dist/extension.js against a simulated vscode API
-npm run test:e2e     # runs the extension inside real VS Code (temporary profile, local proxy, real GitHub)
-node test/e2e/run.mjs /Applications/Cursor.app/Contents/MacOS/Cursor   # same, in Cursor
-npm run typecheck    # tsc with @types/vscode
-npm run screenshots  # regenerates docs/images/ from demo data (headless Chrome)
-```
-
-### Run in VS Code
-
-1. Open this folder in VS Code.
-2. Press **F5** (*Run Extension*) to open an *Extension Development Host* window with the extension loaded. *Run Extension (clean profile)* starts it without your other extensions.
-3. To see some data, create a test skill:
-   ```bash
-   mkdir -p ~/.agents/skills/hello && printf -- '---\nname: hello\ndescription: Says hello. Use it for testing.\n---\nSay hello.\n' > ~/.agents/skills/hello/SKILL.md
-   ```
-4. Try a real install with `https://github.com/anthropics/skills`.
-
-### Build the VSIX
-
-```bash
-npm run build -- --production
-npm run package             # official: @vscode/vsce → ai-skills-manager-<version>.vsix
-# without npm/vsce access:
-npm run package:offline     # dependency-free packager (scripts/package-vsix.mjs)
-```
-
-Install: `code --install-extension ai-skills-manager-<version>.vsix`, or **Extensions: Install from VSIX…** in the command palette.
-
-### Publish
-
-VS Code installs from the Visual Studio Marketplace; Cursor and other VS Code forks install from [Open VSX](https://open-vsx.org). Pushing a tag `v<version>` runs [`.github/workflows/publish.yml`](.github/workflows/publish.yml), which tests, packages and publishes to both with **Trusted Publishing** (OIDC). No token is stored anywhere, and the run attaches the `.vsix` to a GitHub release.
-
-**One-time setup** (docs checked on 3 Dec 2026: [VS Code](https://code.visualstudio.com/api/working-with-extensions/publishing-extension), [Open VSX](https://github.com/eclipse/openvsx/wiki/Trusted-Publishing)):
-
-1. **Marketplace:** [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage) → publisher `sefas-labs` → **Trusted Publishing** → *Create*:
-
-   | Field | Value |
-   |---|---|
-   | Repository owner | `sefas-labs` |
-   | Repository | `ai-skills-manager` |
-   | Workflow | `publish.yml` |
-   | Environment | `release` |
-
-   For a private repository, the workflow has to run within 48 hours of creating the policy.
-2. **Open VSX:** [open-vsx.org → Settings → Trusted Publishers](https://open-vsx.org/user-settings/trusted-publishers) → namespace `sefas-labs` → *GitHub Actions*, with the same four values. You need to own the namespace, and the extension needs one active version published with a token (0.3.0 already is). For a private repository, the dialog shows a one-time registration code: save it as the repository secret `OVSX_REGISTRATION_CODE` before the first run.
-3. **GitHub:** *Settings → Environments → New environment* `release`. You can add yourself as a required reviewer, so that every publish waits for your OK.
-
-**Each release:**
-
-```bash
-# 1. Set "version" in package.json and add its section to CHANGELOG.md (## <version> — <date>)
-# 2. Commit and push, and wait for CI to pass
-git tag v<version> && git push origin v<version>
-```
-
-The run fails without publishing anything if the tag doesn't match `package.json`. Publishing an existing version again is skipped (`--skip-duplicate`), so a failed run can be re-run.
-
-**By hand, as a fallback:** `npm run package` produces `ai-skills-manager-<version>.vsix`. Upload it at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage) → *⋯* → *Update*, and run `OVSX_PAT=<token> npm run publish:openvsx` for Open VSX. Publish from macOS or Linux, because publishing from Windows drops the execute bit.
-
-### Test in Cursor
-
-1. Install the VSIX: command palette → **Extensions: Install from VSIX…**, or `cursor --install-extension ai-skills-manager-<version>.vsix`.
-2. Checklist:
-   - [ ] The **AI Skills** icon appears in the side bar.
-   - [ ] The matrix shows `~/.cursor/skills`, `~/.agents/skills`, `~/.claude/skills` and `~/.codex/skills` as read by Cursor.
-   - [ ] Install a skill into `~/.cursor/skills` and check that it appears in **Cursor Settings → Rules & Skills** (or by typing `/` in the chat).
-   - [x] Cursor 3.25.9 provides the `github` auth provider (verified with `test:e2e`). Without signing in, the extension keeps working (limit of 60 requests/hour).
-   - [ ] Remove the skill and check that Cursor no longer sees it.
+Building, testing and publishing are described in [CONTRIBUTING.md](CONTRIBUTING.md). Bugs and ideas: [GitHub issues](https://github.com/sefas-labs/ai-skills-manager/issues).
 
 ## Known limitations
 
@@ -257,7 +184,7 @@ The run fails without publishing anything if the tag doesn't match `package.json
   - Claude Code: plugin commands don't come from managed settings or `--plugin-dir` (the skill inventory does read managed settings). Sub-folders of a plugin's `commands/` are not walked, because the docs don't say how they are named;
   - Cursor, Codex and Copilot: command and prompt folders are read at their top level only. Cursor's command folders and Copilot's profile prompt folder are observed, not documented (⚠️). Copilot CLI's own commands are not listed.
 - GitHub only (no GitLab or Bitbucket). In huge repositories the file tree may come back truncated.
-- Every dialog flow is tested end to end with the bundled extension and a simulated editor. A manual pass in the real editors is still listed under *Pendiente de prueba manual* in `docs/ANALISIS.md`.
+- Every dialog flow is tested end to end with the bundled extension and a simulated editor, not yet by hand in every editor and theme. If something looks wrong, please [open an issue](https://github.com/sefas-labs/ai-skills-manager/issues).
 - The proxy was verified with `http.proxy` in VS Code 1.140 and Cursor 3.25.9 (based on VS Code 1.128). In older VS Code versions, `fetch` may not honor it.
 - Team builder: the `/team` run itself is Claude following the skill's instructions; the extension can't test it. The Team tab uses the first workspace folder, doesn't list plugin agents (type `plugin:agent` by hand), and doesn't see `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` when it's set in a shell or in managed settings.
 
