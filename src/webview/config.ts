@@ -73,6 +73,7 @@ function serverActions(file: ViewCustomization, server: McpServer): Node {
     'td',
     { class: 'cfg-row-actions' },
     canToggle ? iconButton(server.enabled ? 'circle-slash' : 'pass', toggleLabel, () => send({ type: 'mcpToggle', id: file.id, name: server.name, enabled: !server.enabled })) : null,
+    canEdit ? iconButton('edit', `Edit ${server.name}: name, command or URL`, () => send({ type: 'mcpEdit', id: file.id, name: server.name })) : null,
     canEdit ? iconButton('trash', `Remove ${server.name} from this file`, () => send({ type: 'mcpRemove', id: file.id, name: server.name })) : null,
   );
 }

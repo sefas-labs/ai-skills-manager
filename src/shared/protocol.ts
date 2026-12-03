@@ -350,6 +350,7 @@ export type WebviewToHost =
   | { type: 'deleteCustomization'; id: string }
   | { type: 'mcpAdd' }
   | { type: 'mcpRemove'; id: string; name: string }
+  | { type: 'mcpEdit'; id: string; name: string }
   | { type: 'mcpToggle'; id: string; name: string; enabled: boolean }
   | { type: 'setToggle'; skillId: string; agent: 'claude'; value: 'on' | 'name-only' | 'user-invocable-only' | 'off' }
   | { type: 'setToggle'; skillId: string; agent: 'codex'; enabled: boolean }

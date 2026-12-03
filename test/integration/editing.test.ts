@@ -6,9 +6,12 @@ import {
   addMcpServer,
   createFromTemplate,
   deleteToBackup,
+  editMcpServer,
   hasJsonComments,
   isManagedByAgent,
+  joinArgs,
   mcpEntry,
+  readMcpServer,
   removeMcpServer,
   setCodexMcpEnabled,
   splitArgs,
@@ -135,4 +138,115 @@ test('MCP entry shape follows each agent\'s documented format', () => {
   assert.deepEqual(mcpEntry('cursor', http), { url: 'https://h.example/mcp' });
   assert.deepEqual(mcpEntry('copilot-cli', stdio), { type: 'local', command: 'npx', args: ['-y', 'pkg'], tools: ['*'] });
   assert.deepEqual(mcpEntry('copilot-cli', http), { type: 'http', url: 'https://h.example/mcp', tools: ['*'] });
+});
+
+test('joinArgs quotes what splitArgs needs to split it back the same way', () => {
+  const cases = [['-y', '@scope/pkg'], ['--root', '/path with spaces', ''], ['say "hi"', 'back\\slash', "it's"]];
+  for (const args of cases) assert.deepEqual(splitArgs(joinArgs(args)), args, joinArgs(args));
+  assert.equal(joinArgs(['-y', 'pkg']), '-y pkg');
+});
+
+test('MCP JSON edit: changes the command or URL and the name, keeps env, headers, tools and key order', async () => {
+  const dir = await tempDir();
+  const backups = path.join(dir, 'backups');
+  const file = path.join(dir, 'mcp.json');
+  const original = {
+    other: true,
+    mcpServers: {
+      first: { command: 'node', args: ['a.js'] },
+      memory: { type: 'stdio', command: 'npx', args: ['-y', 'old-pkg'], env: { TOKEN: 'secret' }, cwd: '/w' },
+      last: { url: 'https://example.com/mcp', headers: { Authorization: 'Bearer x' } },
+    },
+  };
+  await fs.writeFile(file, JSON.stringify(original, null, 2));
+
+  assert.deepEqual(await readMcpServer(file, 'claude', 'memory'), { name: 'memory', transport: 'stdio', command: 'npx', args: ['-y', 'old-pkg'] });
+  assert.deepEqual(await readMcpServer(file, 'claude', 'last'), { name: 'last', transport: 'http', url: 'https://example.com/mcp' });
+  assert.equal(await readMcpServer(file, 'claude', 'missing'), undefined);
+
+  const backup = await editMcpServer(file, 'claude', 'memory', { name: 'mem', transport: 'stdio', command: 'npx', args: ['-y', 'new-pkg'] }, backups);
+  assert.ok(backup && (await fs.readFile(backup, 'utf8')).includes('old-pkg'), 'the previous file is backed up');
+  let config = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(config.other, true);
+  assert.deepEqual(Object.keys(config.mcpServers), ['first', 'mem', 'last']);
+  assert.deepEqual(config.mcpServers.mem, { type: 'stdio', command: 'npx', args: ['-y', 'new-pkg'], env: { TOKEN: 'secret' }, cwd: '/w' });
+
+  // From a URL to a command: the URL goes, the headers stay.
+  await editMcpServer(file, 'claude', 'last', { name: 'last', transport: 'http', url: 'https://new.example.com/mcp' }, backups);
+  config = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.deepEqual(config.mcpServers.last, { type: 'http', url: 'https://new.example.com/mcp', headers: { Authorization: 'Bearer x' } });
+
+  await assert.rejects(editMcpServer(file, 'claude', 'mem', { name: 'first', transport: 'stdio', command: 'x' }, backups), /already exists/);
+  await assert.rejects(editMcpServer(file, 'claude', 'nope', { name: 'nope', transport: 'stdio', command: 'x' }, backups), /is not in/);
+  await assert.rejects(editMcpServer(file, 'claude', 'mem', { name: 'mem', transport: 'http', url: 'http://evil.example.com' }, backups), /https/);
+});
+
+test('MCP JSON edit: Copilot CLI keeps its own tools list; VS Code uses "servers"', async () => {
+  const dir = await tempDir();
+  const backups = path.join(dir, 'backups');
+  const cli = path.join(dir, 'mcp-config.json');
+  await fs.writeFile(cli, JSON.stringify({ mcpServers: { gh: { type: 'local', command: 'gh-mcp', tools: ['search'] } } }));
+  await editMcpServer(cli, 'copilot-cli', 'gh', { name: 'gh', transport: 'stdio', command: 'gh-mcp2', args: [] }, backups);
+  assert.deepEqual(JSON.parse(await fs.readFile(cli, 'utf8')).mcpServers.gh, { type: 'local', command: 'gh-mcp2', tools: ['search'] });
+
+  const vscodeFile = path.join(dir, 'vscode-mcp.json');
+  await fs.writeFile(vscodeFile, JSON.stringify({ servers: { docs: { type: 'http', url: 'https://a.example.com' } } }));
+  await editMcpServer(vscodeFile, 'vscode', 'docs', { name: 'docs', transport: 'stdio', command: 'docs-mcp', args: ['--port', '1'] }, backups);
+  assert.deepEqual(JSON.parse(await fs.readFile(vscodeFile, 'utf8')).servers.docs, { type: 'stdio', command: 'docs-mcp', args: ['--port', '1'] });
+
+  await fs.writeFile(vscodeFile, '{ // comment\n "servers": {} }');
+  await assert.rejects(editMcpServer(vscodeFile, 'vscode', 'docs', { name: 'docs', transport: 'stdio', command: 'x' }, backups), /comments/);
+});
+
+test('MCP Codex TOML edit: replaces command/args/url, keeps enabled, other keys and .env; renames sub-tables', async () => {
+  const dir = await tempDir();
+  const backups = path.join(dir, 'backups');
+  const file = path.join(dir, 'config.toml');
+  const text = [
+    'model = "gpt"',
+    '',
+    '[mcp_servers.docs]',
+    'command = "npx"',
+    "args = ['-y', \"old-pkg\"]",
+    'enabled = false',
+    'startup_timeout_sec = 20',
+    '',
+    '[mcp_servers.docs.env]',
+    'TOKEN = "secret"',
+    '',
+    '[mcp_servers.other]',
+    'url = "https://other.example.com"',
+    '',
+  ].join('\n');
+  await fs.writeFile(file, text);
+
+  assert.deepEqual(await readMcpServer(file, 'codex', 'docs'), { name: 'docs', transport: 'stdio', command: 'npx', args: ['-y', 'old-pkg'] });
+  assert.deepEqual(await readMcpServer(file, 'codex', 'other'), { name: 'other', transport: 'http', url: 'https://other.example.com' });
+
+  await editMcpServer(file, 'codex', 'docs', { name: 'documentation', transport: 'stdio', command: 'npx', args: ['-y', 'new pkg'] }, backups);
+  assert.equal(
+    await fs.readFile(file, 'utf8'),
+    [
+      'model = "gpt"',
+      '',
+      '[mcp_servers.documentation]',
+      'command = "npx"',
+      'args = ["-y", "new pkg"]',
+      'enabled = false',
+      'startup_timeout_sec = 20',
+      '',
+      '[mcp_servers.documentation.env]',
+      'TOKEN = "secret"',
+      '',
+      '[mcp_servers.other]',
+      'url = "https://other.example.com"',
+      '',
+    ].join('\n'),
+  );
+
+  await assert.rejects(editMcpServer(file, 'codex', 'documentation', { name: 'other', transport: 'stdio', command: 'x' }, backups), /already exists/);
+
+  await fs.writeFile(file, '[mcp_servers.multi]\ncommand = "npx"\nargs = [\n  "-y",\n  "pkg",\n]\n');
+  await assert.rejects(editMcpServer(file, 'codex', 'multi', { name: 'multi', transport: 'stdio', command: 'npx', args: [] }, backups), /several lines/);
+  assert.match(await fs.readFile(file, 'utf8'), /"pkg"/, 'a refused edit leaves the file as it was');
 });

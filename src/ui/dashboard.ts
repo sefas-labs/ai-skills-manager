@@ -18,7 +18,7 @@ import type { SkillsService } from './service';
 import { TeamController } from './team';
 import { chooseCopy } from './choose';
 import { fixSkill } from './fixes';
-import { addMcp, deleteCustomization, newCustomization, removeMcp, toggleMcp } from './editing';
+import { addMcp, deleteCustomization, editMcp, newCustomization, removeMcp, toggleMcp } from './editing';
 import { log } from './log';
 import { handleMerge } from './merge';
 import { setSkillToggle, type ToggleRequest } from './toggles';
@@ -282,6 +282,9 @@ export class DashboardPanel implements vscode.Disposable {
           return;
         case 'mcpAdd':
           await this.withBusy('edit', () => addMcp(service));
+          return;
+        case 'mcpEdit':
+          await this.withBusy('edit', () => editMcp(service, message.id, message.name));
           return;
         case 'mcpRemove':
           await this.withBusy('edit', () => removeMcp(service, message.id, message.name));

@@ -139,7 +139,7 @@ test('merge: a redundant copy is moved to the backup and the duplicate warning d
   }
 });
 
-test('config edits: new rule from a template, delete to backup, MCP add / toggle / remove', async () => {
+test('config edits: new rule from a template, delete to backup, MCP add / edit / toggle / remove', async () => {
   const t = await boot();
   try {
     const typed = [];
@@ -164,9 +164,29 @@ test('config edits: new rule from a template, delete to backup, MCP add / toggle
     const mcpFile = path.join(t.workspace, '.mcp.json');
     assert.deepEqual(JSON.parse(fs.readFileSync(mcpFile, 'utf8')), { mcpServers: { memory: { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] } } });
     assert.ok(t.asked.some((m) => /Add MCP server "memory"/.test(m)));
-    const card = cfg().find((c) => c.kind === 'mcp' && c.displayPath.endsWith('.mcp.json'));
+    let card = cfg().find((c) => c.kind === 'mcp' && c.displayPath.endsWith('.mcp.json'));
     assert.equal(card.mcpFlavor, 'claude');
-    await t.state.send({ type: 'mcpRemove', id: card.id, name: 'memory' });
+
+    // Edit: the boxes start from what the file says; the env the user added by hand stays.
+    const withEnv = JSON.parse(fs.readFileSync(mcpFile, 'utf8'));
+    withEnv.mcpServers.memory.env = { MEMORY_FILE: '/tmp/m.json' };
+    fs.writeFileSync(mcpFile, JSON.stringify(withEnv));
+    const prefilled = [];
+    t.fake.window.showInputBox = async (options) => {
+      prefilled.push(options?.value);
+      return typed.shift();
+    };
+    typed.push('mem', 'npx', '-y "@modelcontextprotocol/server-memory" --verbose');
+    await t.state.send({ type: 'mcpEdit', id: card.id, name: 'memory' });
+    assert.deepEqual(prefilled, ['memory', 'npx', '-y @modelcontextprotocol/server-memory']);
+    assert.ok(t.asked.some((m) => /Save changes to MCP server "memory"/.test(m)));
+    assert.deepEqual(JSON.parse(fs.readFileSync(mcpFile, 'utf8')), {
+      mcpServers: { mem: { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory', '--verbose'], env: { MEMORY_FILE: '/tmp/m.json' } } },
+    });
+    card = cfg().find((c) => c.kind === 'mcp' && c.displayPath.endsWith('.mcp.json'));
+    assert.deepEqual(card.servers.map((server) => server.name), ['mem']);
+    t.fake.window.showInputBox = async () => typed.shift();
+    await t.state.send({ type: 'mcpRemove', id: card.id, name: 'mem' });
     assert.deepEqual(JSON.parse(fs.readFileSync(mcpFile, 'utf8')), { mcpServers: {} });
 
     // Codex: enable/disable writes `enabled` in that server's table only.

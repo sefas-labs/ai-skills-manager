@@ -174,6 +174,14 @@ const RESERVED_OBJECT_KEYS = ['__proto__', 'constructor', 'prototype'];
 const LINE_BREAK = /[\r\n]/;
 const LOCALHOST = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 const ALL_TOOLS = ['*'];
+/** Keys that say how the agent reaches a server; editing replaces them and keeps every other key. */
+const TRANSPORT_KEYS = ['type', 'command', 'args', 'url'];
+const TOML_TRANSPORT_LINE = /^\s*(command|args|url)\s*=\s*(.*)$/;
+/** An array, or a multi-line string, that doesn't close on its first line. */
+const TOML_MULTILINE_START = /^(\[[^\]]*|"""[^]*|'''[^]*)$/;
+const TOML_STRING_ELEMENT = /"((?:[^"\\]|\\.)*)"|'([^']*)'/g;
+const NEEDS_QUOTES = /[\s"'\\]/;
+const QUOTE_OR_BACKSLASH = /["\\]/g;
 
 const SHELL_ARGUMENT = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
 const BACKSLASH_ESCAPE = /\\(.)/g;
@@ -369,6 +377,13 @@ export async function removeMcpServer(file: string, flavor: McpFlavor, name: str
   return replaceWithBackup(file, serializeJson({ ...config, [key]: servers }), backupRoot);
 }
 
+/** Last line of the server's own table, before any sub-table such as `.env`. */
+function ownTableEnd(lines: string[], range: LineRange): number {
+  let lastLineOfOwnTable = range.first;
+  while (lastLineOfOwnTable + 1 <= range.last && !ANY_TABLE_HEADER.test(lines[lastLineOfOwnTable + 1])) lastLineOfOwnTable++;
+  return lastLineOfOwnTable;
+}
+
 /** Codex only (`enabled = false` is documented there); other agents toggle servers in their own UI. */
 export async function setCodexMcpEnabled(file: string, name: string, enabled: boolean, backupRoot: string): Promise<string | undefined> {
   const text = await fs.readFile(file, 'utf8');
@@ -377,8 +392,7 @@ export async function setCodexMcpEnabled(file: string, name: string, enabled: bo
   if (!range) throw notInFile(name, file);
 
   // `enabled` belongs to the server's own table, before any sub-table such as `.env`.
-  let lastLineOfOwnTable = range.first;
-  while (lastLineOfOwnTable + 1 <= range.last && !ANY_TABLE_HEADER.test(lines[lastLineOfOwnTable + 1])) lastLineOfOwnTable++;
+  const lastLineOfOwnTable = ownTableEnd(lines, range);
   const firstKeyLine = range.first + 1;
   const ownTableLines = lines.slice(firstKeyLine, lastLineOfOwnTable + 1);
   const enabledOffset = ownTableLines.findIndex((line) => ENABLED_LINE.test(line));
@@ -390,4 +404,140 @@ export async function setCodexMcpEnabled(file: string, name: string, enabled: bo
     lines.splice(firstKeyLine, 0, `enabled = ${enabled}`);
   }
   return replaceWithBackup(file, lines.join(lineEndingOf(text)), backupRoot);
+}
+
+// ---------- edit an existing server ----------
+
+/** Inverse of splitArgs: quotes the arguments that need it, so the line splits back the same way. */
+export function joinArgs(args: string[]): string {
+  return args.map((arg) => (arg === '' || NEEDS_QUOTES.test(arg) ? `"${arg.replace(QUOTE_OR_BACKSLASH, '\\$&')}"` : arg)).join(' ');
+}
+
+function asStringArray(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? (value as string[]) : undefined;
+}
+
+/** A TOML string value on one line: basic ("…", JSON-compatible escapes) or literal ('…'). */
+function tomlStringValue(raw: string): string | undefined {
+  const value = raw.trim();
+  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) return value.slice(1, -1);
+  if (!value.startsWith('"')) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === 'string' ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function tomlStringArray(raw: string): string[] | undefined {
+  const value = raw.trim();
+  if (!value.startsWith('[') || !value.endsWith(']')) return undefined;
+  const items: string[] = [];
+  for (const match of value.matchAll(TOML_STRING_ELEMENT)) {
+    const [, basic, literal] = match;
+    items.push(literal ?? (JSON.parse(`"${basic}"`) as string));
+  }
+  return items;
+}
+
+interface TransportFields {
+  command?: string;
+  args?: string[];
+  url?: string;
+}
+
+function serverFromFields(name: string, fields: TransportFields): NewMcpServer | undefined {
+  if (fields.command) return { name, transport: 'stdio', command: fields.command, args: fields.args ?? [] };
+  if (fields.url) return { name, transport: 'http', url: fields.url };
+  return undefined;
+}
+
+function codexTransportFields(lines: string[]): TransportFields {
+  const fields: TransportFields = {};
+  for (const line of lines) {
+    const match = TOML_TRANSPORT_LINE.exec(line);
+    if (!match) continue;
+    const [, key, raw] = match;
+    if (key === 'args') fields.args = tomlStringArray(raw);
+    else if (key === 'command') fields.command = tomlStringValue(raw);
+    else fields.url = tomlStringValue(raw);
+  }
+  return fields;
+}
+
+/** The server's command and arguments or URL as written in the file, to start an edit from. undefined when it isn't there or uses another form. */
+export async function readMcpServer(file: string, flavor: McpFlavor, name: string): Promise<NewMcpServer | undefined> {
+  if (flavor === 'codex') {
+    const lines = (await fs.readFile(file, 'utf8')).split(/\r?\n/);
+    const range = codexServerRange(lines, name);
+    if (!range) return undefined;
+    return serverFromFields(name, codexTransportFields(lines.slice(range.first + 1, ownTableEnd(lines, range) + 1)));
+  }
+  const config = await readJsonForEdit(file);
+  const entry = (config[serversKey(flavor)] as Record<string, unknown> | undefined)?.[name];
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return undefined;
+  const fields = entry as Record<string, unknown>;
+  const text = (key: string) => (typeof fields[key] === 'string' ? (fields[key] as string) : undefined);
+  return serverFromFields(name, { command: text('command'), args: asStringArray(fields['args']), url: text('url') });
+}
+
+function withoutTransport(entry: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(entry).filter(([key]) => !TRANSPORT_KEYS.includes(key)));
+}
+
+/** Replaces `oldName` with `newName` in an object, keeping the order of its keys. */
+function renameKey(servers: Record<string, unknown>, oldName: string, newName: string, value: unknown): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(servers).map(([key, current]) => (key === oldName ? [newName, value] : [key, current])));
+}
+
+async function editJsonServer(file: string, flavor: JsonMcpFlavor, oldName: string, server: NewMcpServer, backupRoot: string): Promise<string | undefined> {
+  const config = await readJsonForEdit(file);
+  const key = serversKey(flavor);
+  const servers = { ...((config[key] as Record<string, unknown>) ?? {}) };
+  const entry = servers[oldName];
+  const isServerObject = Object.hasOwn(servers, oldName) && !!entry && typeof entry === 'object' && !Array.isArray(entry);
+  if (!isServerObject) throw notInFile(oldName, file);
+  if (server.name !== oldName && Object.hasOwn(servers, server.name)) throw alreadyExists(server.name, file);
+  // env, headers, tools, cwd… stay as they were; only how the server is reached changes.
+  const updated = { ...mcpEntry(flavor, server), ...withoutTransport(entry as Record<string, unknown>) };
+  return replaceWithBackup(file, serializeJson({ ...config, [key]: renameKey(servers, oldName, server.name, updated) }), backupRoot);
+}
+
+function multiLineValueError(name: string, file: string): UserError {
+  return new UserError(`"${name}" in ${path.basename(file)} spreads a value over several lines; edit it by hand.`, 'edit');
+}
+
+async function editCodexServer(file: string, oldName: string, server: NewMcpServer, backupRoot: string): Promise<string | undefined> {
+  const text = await fs.readFile(file, 'utf8');
+  const lines = text.split(/\r?\n/);
+  const range = codexServerRange(lines, oldName);
+  if (!range) throw notInFile(oldName, file);
+  if (server.name !== oldName && codexServerRange(lines, server.name)) throw alreadyExists(server.name, file);
+
+  const lastLineOfOwnTable = ownTableEnd(lines, range);
+  const ownKeys = lines.slice(range.first + 1, lastLineOfOwnTable + 1);
+  const transportValues = ownKeys.flatMap((line) => {
+    const match = TOML_TRANSPORT_LINE.exec(line);
+    return match ? [match[2].trim()] : [];
+  });
+  if (transportValues.some((value) => TOML_MULTILINE_START.test(value))) throw multiLineValueError(oldName, file);
+
+  const keptKeys = ownKeys.filter((line) => !TOML_TRANSPORT_LINE.test(line));
+  const [, ...newTransportLines] = codexServerTable(server);
+  const escapedName = escapeForRegex(oldName);
+  const headerName = new RegExp(`(\\[\\s*mcp_servers\\.)(?:${escapedName}|"${escapedName}")(?=[.\\s\\]])`);
+  const renamedHeader = (line: string) => line.replace(headerName, `$1${tomlKey(server.name)}`);
+  const subTables = lines.slice(lastLineOfOwnTable + 1, range.last + 1).map((line) => (ANY_TABLE_HEADER.test(line) ? renamedHeader(line) : line));
+
+  const serverLines = [renamedHeader(lines[range.first]), ...newTransportLines, ...keptKeys, ...subTables];
+  lines.splice(range.first, range.last - range.first + 1, ...serverLines);
+  return replaceWithBackup(file, lines.join(lineEndingOf(text)), backupRoot);
+}
+
+/** Changes a server's name, command and arguments, or URL. Every other key (env, headers, enabled…) is kept. */
+export async function editMcpServer(file: string, flavor: McpFlavor, oldName: string, server: NewMcpServer, backupRoot: string): Promise<string | undefined> {
+  validateServer(server);
+  if (flavor === 'codex') return editCodexServer(file, oldName, server, backupRoot);
+  return editJsonServer(file, flavor, oldName, server, backupRoot);
 }

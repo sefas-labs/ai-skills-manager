@@ -275,6 +275,9 @@ test('config tab: sections per kind, MCP servers with names only, duplicates fla
   assert.deepEqual(sent.at(-1), { type: 'mcpAdd' });
   doc.querySelector('[aria-label="Remove github from this file"]').click();
   assert.deepEqual(sent.at(-1), { type: 'mcpRemove', id: '2', name: 'github' });
+  doc.querySelector('[aria-label^="Edit github"]').click();
+  assert.deepEqual(sent.at(-1), { type: 'mcpEdit', id: '2', name: 'github' });
+  assert.equal(doc.querySelector('[aria-label^="Edit gh"]'), null, '~/.claude.json has no edit button');
   doc.querySelector('[aria-label="Disable docs in Codex"]').click();
   assert.deepEqual(sent.at(-1), { type: 'mcpToggle', id: '3', name: 'docs', enabled: false });
   assert.equal(doc.querySelector('[aria-label="Remove gh from this file"]'), null, '~/.claude.json has no remove button');

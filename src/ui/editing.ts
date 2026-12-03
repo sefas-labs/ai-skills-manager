@@ -7,7 +7,10 @@ import {
   addMcpServer,
   createFromTemplate,
   deleteToBackup,
+  editMcpServer,
+  joinArgs,
   mcpEntry,
+  readMcpServer,
   removeMcpServer,
   setCodexMcpEnabled,
   splitArgs,
@@ -39,6 +42,7 @@ const NAME_PLACEHOLDER = 'NAME';
 const MOVE_TO_BACKUP = 'Move to Backup';
 const ADD_SERVER = 'Add Server';
 const REMOVE = 'Remove';
+const SAVE_CHANGES = 'Save Changes';
 const CLAUDE_MCP_HINT =
   'Claude Code keeps user and local MCP servers in ~/.claude.json, which it rewrites itself. Run `claude mcp add --scope user <name> -- <command>` in a terminal.';
 
@@ -185,34 +189,35 @@ function urlValidationMessage(name: string, url: string): string | undefined {
   }
 }
 
-/** Asks for transport, name and command or URL. undefined when the user cancels any step. */
-async function askForServer(): Promise<NewMcpServer | undefined> {
-  const transport = (
-    await vscode.window.showQuickPick(
-      [
-        { label: 'Local command (stdio)', description: 'the agent starts a program on this machine', transport: 'stdio' as const },
-        { label: 'Remote URL (HTTP)', description: 'https://…', transport: 'http' as const },
-      ],
-      { title: 'Add MCP server', placeHolder: 'How does the agent reach it?' },
-    )
-  )?.transport;
+/** Asks for transport, name and command or URL, starting from `initial` when editing. undefined when the user cancels any step. */
+async function askForServer(initial?: NewMcpServer): Promise<NewMcpServer | undefined> {
+  const title = initial ? `Edit MCP server "${initial.name}"` : 'Add MCP server';
+  const transportItems = [
+    { label: 'Local command (stdio)', description: 'the agent starts a program on this machine', transport: 'stdio' as const },
+    { label: 'Remote URL (HTTP)', description: 'https://…', transport: 'http' as const },
+  ];
+  const isCurrent = (item: (typeof transportItems)[number]) => item.transport === initial?.transport;
+  const currentFirst = [...transportItems.filter(isCurrent), ...transportItems.filter((item) => !isCurrent(item))];
+  const transport = (await vscode.window.showQuickPick(currentFirst, { title, placeHolder: 'How does the agent reach it?' }))?.transport;
   if (!transport) return undefined;
   const name = await vscode.window.showInputBox({
     title: 'Server name',
     placeHolder: 'github',
+    value: initial?.name,
     validateInput: (value) => (SERVER_NAME.test(value) ? undefined : 'Letters, numbers, ".", "-" or "_" (max 64).'),
   });
   if (!name) return undefined;
 
   if (transport === 'http') {
-    const url = await vscode.window.showInputBox({ title: 'URL', placeHolder: 'https://example.com/mcp', validateInput: (value) => urlValidationMessage(name, value) });
+    const url = await vscode.window.showInputBox({ title: 'URL', placeHolder: 'https://example.com/mcp', value: initial?.url, validateInput: (value) => urlValidationMessage(name, value) });
     return url ? { name, transport, url } : undefined;
   }
-  const command = await vscode.window.showInputBox({ title: 'Command', placeHolder: 'npx', prompt: 'The program to run (no arguments here).' });
+  const command = await vscode.window.showInputBox({ title: 'Command', placeHolder: 'npx', value: initial?.command, prompt: 'The program to run (no arguments here).' });
   if (!command) return undefined;
   const argsLine = await vscode.window.showInputBox({
     title: 'Arguments (optional)',
     placeHolder: '-y @modelcontextprotocol/server-memory',
+    value: initial?.args?.length ? joinArgs(initial.args) : undefined,
     prompt: 'Separated by spaces; quote arguments that contain spaces. Don’t paste tokens here — use env vars.',
   });
   if (argsLine === undefined) return undefined;
@@ -280,5 +285,71 @@ export async function toggleMcp(service: SkillsService, id: string, name: string
     service,
     () => setCodexMcpEnabled(item.path, name, enabled, service.backupDir),
     'Saved. Restart Codex for the change to take effect.',
+  );
+}
+
+/** Only the fields an edit can change, so two servers compare equal when the edit changed nothing. */
+function editableFields(server: NewMcpServer): string {
+  if (server.transport === 'http') return JSON.stringify([server.name, server.transport, server.url]);
+  return JSON.stringify([server.name, server.transport, server.command?.trim(), server.args ?? []]);
+}
+
+function sameServer(first: NewMcpServer, second: NewMcpServer): boolean {
+  return editableFields(first) === editableFields(second);
+}
+
+/** Edits a server's name, command and arguments, or URL; every other key in its entry is kept. */
+export async function editMcp(service: SkillsService, id: string, name: string): Promise<boolean> {
+  const item = service.customizations[Number(id)];
+  const flavor = item?.mcpFlavor;
+  const hasServer = !!item?.servers?.some((server) => server.name === name);
+  if (!flavor || item.readOnlyReason || !hasServer || isProjectFileInUntrustedWorkspace(item.scope)) return false;
+  const home = service.current!.context.homeDir;
+
+  let current: NewMcpServer | undefined;
+  try {
+    current = await readMcpServer(item.path, flavor, name);
+  } catch (error) {
+    vscode.window.showErrorMessage((error as Error).message);
+    return false;
+  }
+  if (!current) {
+    vscode.window.showErrorMessage(`"${name}" isn't a plain command or URL entry in ${path.basename(item.path)}; edit it by hand.`);
+    return false;
+  }
+  const server = await askForServer(current);
+  if (!server) return false;
+  try {
+    validateServer(server);
+  } catch (error) {
+    vscode.window.showErrorMessage((error as Error).message);
+    return false;
+  }
+  if (sameServer(server, current)) {
+    vscode.window.showInformationMessage(`Nothing changed in "${name}".`);
+    return false;
+  }
+
+  const agents = service.agentNames(item.agents, '');
+  const runsCommand = server.transport === 'stdio' ? `${agents} will run this command when it starts the server. Only use programs you trust.` : `${agents} will connect to this URL.`;
+  const detail = [
+    `Changes ${tildify(item.path, home)}:`,
+    '',
+    'Before:',
+    entryPreview(flavor, current),
+    '',
+    'After:',
+    entryPreview(flavor, server),
+    '',
+    runsCommand,
+    'Every other key of this server (env, headers, enabled…) and the rest of the file are kept; a backup is kept.',
+  ].join('\n');
+  const answer = await vscode.window.showWarningMessage(`Save changes to MCP server "${name}"?`, { modal: true, detail }, SAVE_CHANGES);
+  if (answer !== SAVE_CHANGES) return false;
+  return runWrite(
+    `mcp edit "${name}" → "${server.name}" in ${item.path}`,
+    service,
+    () => editMcpServer(item.path, flavor, name, server, service.backupDir),
+    `Saved "${server.name}". Restart or reload the agent to pick it up.`,
   );
 }
