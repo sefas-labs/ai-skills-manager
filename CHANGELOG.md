@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1 — 2026-12-03
+
+### Fixed
+
+- **One source of truth no longer moves a skill git tracks into a folder git ignores.** Before, with `.agents/` in `.gitignore`, it moved the skill there and left a link in `.claude/skills`: the link would be committed and the skill wouldn't, so everyone else lost it.
+  - The skill is now left alone, with the file and line that ignore the folder.
+  - When the skill was ignored where it was and `.agents/skills` isn't, the confirmation says it will show up as new files to commit.
+  - Ignored on both sides (local only) moves as before.
+- **Git ignore rules are read from the files**, git isn't run: `.gitignore` from the repository root down, `.git/info/exclude`, and your global ignore file (`core.excludesFile` in `~/.gitconfig`, or `~/.config/git/ignore`). Rules checked against git's docs on 3 Dec 2026.
+
 ## 0.5.0 — 2026-12-03
 
 ### New: Audit tab

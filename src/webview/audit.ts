@@ -367,7 +367,8 @@ function pluginsPanel(host: AuditTabHost, state: ViewAuditState): Node {
 function moveLine(move: NonNullable<ViewAuditState['unify']>['moves'][number]): Node {
   const link = move.linkBack ? ` (a link stays in ${move.from})` : '';
   const gained = move.agentsGained.length ? ` · now also ${move.agentsGained.join(', ')}` : '';
-  return h('li', { class: 'small' }, h('strong', null, move.name), ` · ${move.from} → .agents/skills${link}${gained}`);
+  const tracked = move.becomesTracked ? ' · new files for git (it was ignored where it is)' : '';
+  return h('li', { class: 'small' }, h('strong', null, move.name), ` · ${move.from} → .agents/skills${link}${gained}${tracked}`);
 }
 
 function unifyPanel(host: AuditTabHost, state: ViewAuditState): Node | null {

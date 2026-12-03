@@ -239,7 +239,7 @@ export interface ViewSnapshotState {
 }
 
 export interface ViewUnifyPlan {
-  moves: Array<{ name: string; from: string; linkBack: boolean; agentsGained: string[] }>;
+  moves: Array<{ name: string; from: string; linkBack: boolean; agentsGained: string[]; /** Ignored by git where it is, not in .agents/skills. */ becomesTracked?: boolean }>;
   skipped: Array<{ name: string; displayDir: string; reason: string }>;
 }
 

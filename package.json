@@ -2,7 +2,7 @@
   "name": "ai-skills-manager",
   "displayName": "AI Skills Manager",
   "description": "See and control what your AI coding agents load (skills, rules, MCP servers, hooks, plugins) across Claude Code, Cursor, Codex and Copilot: duplicates, security review, before/after snapshots and context cost. Nothing is executed.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "sefas-labs",
   "license": "MIT",
   "repository": {

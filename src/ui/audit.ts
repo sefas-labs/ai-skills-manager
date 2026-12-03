@@ -5,6 +5,7 @@ import { MASK } from '../core/customizations';
 import type { AuditFinding } from '../core/audit';
 import { buildAuditReport, formatReportMarkdown, type AuditReport } from '../core/audit-report';
 import type { HookHandler } from '../core/hooks';
+import { loadGitIgnore } from '../core/gitignore';
 import { isPathInside, pathKey, tildify } from '../core/paths';
 import { pluginMcpClashes } from '../core/plugin-inventory';
 import { emptyReviewed, markReviewed, parseReviewed, splitReviewed, unmarkReviewed, type ReviewedList } from '../core/reviewed';
@@ -141,11 +142,13 @@ export class AuditController {
     return this.lastSnapshot;
   }
 
-  private unifyPlan(): UnifyPlan | undefined {
+  private async unifyPlan(): Promise<UnifyPlan | undefined> {
     const result = this.service.current;
     const workspace = result?.context.workspaceFolders[0];
     if (!result || !workspace) return undefined;
-    return planUnify(workspace, result.skills, result.locations, process.platform);
+    const folders = result.locations.filter((location) => isPathInside(location.path, workspace, true)).map((location) => location.path);
+    const gitIgnore = await loadGitIgnore(workspace, [...folders, path.join(workspace, UNIFIED_FOLDER)], this.home());
+    return planUnify(workspace, result.skills, result.locations, process.platform, gitIgnore);
   }
 
   private undoKind(entry: SnapshotEntry): ViewSnapshotEntry['undo'] {
@@ -168,7 +171,7 @@ export class AuditController {
     const diff = before ? diffSnapshots(before, report.snapshot) : { added: [], removed: [], changed: [] };
     const ownClaudeServers = new Set(this.service.customizations.filter((item) => item.kind === 'mcp' && item.agents.includes('claude-code')).flatMap((item) => item.servers?.map((server) => server.name) ?? []));
     const sameName = pluginMcpClashes(report.plugins, ownClaudeServers);
-    const plan = this.unifyPlan();
+    const plan = await this.unifyPlan();
     const split = splitReviewed(report.findings, await this.reviewedList());
     this.shownFindings = [...split.open, ...split.reviewed];
 
@@ -199,7 +202,7 @@ export class AuditController {
         current: report.snapshot.entries.length,
       },
       unify: plan && {
-        moves: plan.moves.map((move) => ({ name: move.skill.name, from: move.from.label, linkBack: move.linkBack, agentsGained: move.agentsGained.map((agent) => this.service.providerName(agent)) })),
+        moves: plan.moves.map((move) => ({ name: move.skill.name, from: move.from.label, linkBack: move.linkBack, becomesTracked: move.becomesTracked, agentsGained: move.agentsGained.map((agent) => this.service.providerName(agent)) })),
         skipped: plan.skipped.map((skip) => ({ name: skip.name, displayDir: display(skip.dir), reason: skip.reason })),
       },
     };
@@ -256,7 +259,7 @@ export class AuditController {
 
   async unify(): Promise<boolean> {
     const result = this.service.current;
-    const plan = this.unifyPlan();
+    const plan = await this.unifyPlan();
     if (!result || !plan?.moves.length) {
       vscode.window.showInformationMessage('Nothing to move: the project’s skills are already in one place, or the rest need you first (see the list).');
       return false;
@@ -269,7 +272,8 @@ export class AuditController {
     const lines = plan.moves.map((move) => {
       const link = move.linkBack ? ` (a link stays in ${move.from.label})` : '';
       const gained = move.agentsGained.length ? `; now also ${move.agentsGained.map(agentName).join(', ')}` : '';
-      return `• ${move.skill.name}: ${move.from.label} → ${UNIFIED_FOLDER}${link}${gained}`;
+      const tracked = move.becomesTracked ? `; ${move.from.label} is ignored by git and ${UNIFIED_FOLDER} isn’t, so it will show up as new files to commit` : '';
+      return `• ${move.skill.name}: ${move.from.label} → ${UNIFIED_FOLDER}${link}${gained}${tracked}`;
     });
     const detail = [
       ...lines,

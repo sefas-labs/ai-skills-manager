@@ -11,7 +11,8 @@ import { codexSystemDir, readHooks } from '../../src/core/hooks';
 import { inventoryPlugin } from '../../src/core/plugin-inventory';
 import { LockStore } from '../../src/core/lockfile';
 import { BUILTIN_PROVIDERS } from '../../src/core/providers';
-import { applyUnify, planUnify } from '../../src/core/unify';
+import { loadGitIgnore } from '../../src/core/gitignore';
+import { applyUnify, planUnify, UNIFIED_FOLDER } from '../../src/core/unify';
 import type { DiscoveryContext } from '../../src/core/types';
 import { skillMd, tempDir, writeSkill } from '../helpers/fsFixture';
 
@@ -186,6 +187,37 @@ test('unify: a .agents/skills link to the same .claude/skills folder is already 
   const result = await scan();
   const plan = planUnify(ws, result.skills, result.locations, 'linux')!;
   assert.deepEqual([plan.moves.length, plan.skipped.length], [0, 0]);
+});
+
+test('unify: a skill git tracks never moves into a folder git ignores; ignored everywhere moves; ignored only where it is becomes new files', async () => {
+  const { home, ws, scan } = await env();
+  await fs.mkdir(path.join(ws, '.git/info'), { recursive: true });
+  await writeSkill(path.join(ws, '.claude/skills'), 'lint');
+  const planWith = async (gitignore: string) => {
+    await write(path.join(ws, '.gitignore'), gitignore);
+    const result = await scan();
+    const folders = result.locations.map((location) => location.path).concat(path.join(ws, UNIFIED_FOLDER));
+    return planUnify(ws, result.skills, result.locations, 'linux', await loadGitIgnore(ws, folders, home, {}))!;
+  };
+
+  const tracked = await planWith('node_modules/\n.agents/\n');
+  assert.deepEqual(tracked.moves, []);
+  assert.match(tracked.skipped[0].reason, /git ignores \.agents\/skills \(\.gitignore line 2: \.agents\/\)/);
+
+  const bothIgnored = await planWith('.agents/\n.claude/\n');
+  assert.deepEqual(bothIgnored.moves.map((move) => [move.skill.name, move.becomesTracked]), [['lint', false]], 'local only on both sides: fine');
+
+  const nowTracked = await planWith('.claude/\n');
+  assert.deepEqual(nowTracked.moves.map((move) => [move.skill.name, move.becomesTracked]), [['lint', true]]);
+
+  await write(path.join(ws, '.git/info/exclude'), '/.agents\n');
+  const excluded = await planWith('');
+  assert.match(excluded.skipped[0].reason, /\.git\/info\/exclude line 1/);
+
+  await write(path.join(home, '.config/git/ignore'), '.agents/\n');
+  await write(path.join(ws, '.git/info/exclude'), '');
+  const globallyIgnored = await planWith('');
+  assert.match(globallyIgnored.skipped[0].reason, /~\/\.config\/git\/ignore line 1/);
 });
 
 test('unify: .claude/skills → .agents/skills with a link back; Cursor-only skill moves without a link; clashes skipped', async () => {
