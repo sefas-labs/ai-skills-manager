@@ -132,6 +132,9 @@ test('extension activates, lists skills and answers the dashboard handshake', as
     write(path.join(pluginDir, 'skills/review/SKILL.md'), '---\nname: review\ndescription: Review the change.\n---\nReview.\n');
     write(path.join(pluginDir, 'commands/hello.md'), '---\ndescription: Say hello\n---\nHello.\n');
     write(path.join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'demo@local': true } }));
+    // Other agents: a Copilot prompt file and a Codex custom prompt.
+    write(path.join(workspace, '.github/prompts/review.prompt.md'), '---\ndescription: Review the change\n---\nReview.\n');
+    write(path.join(home, '.codex/prompts/draftpr.md'), '---\ndescription: Draft a PR\n---\nDraft.\n');
 
     // After a rescan, the /team skill installed above is a personal command.
     await state.commands.get('skillsManager.refresh')();
@@ -165,6 +168,22 @@ test('extension activates, lists skills and answers the dashboard handshake', as
     assert.equal(state.clipboard, '/demo:hello');
     await state.send({ type: 'copyCommand', command: 'not a command' });
     assert.equal(state.clipboard, '/demo:hello');
+
+    // Cursor, Codex and Copilot: their skills and command or prompt files.
+    const byAgent = Object.fromEntries(commands.agents.map((agent) => [agent.agent, agent.commands.map((entry) => entry.command)]));
+    assert.deepEqual(Object.keys(byAgent), ['cursor', 'codex', 'copilot']);
+    assert.ok(byAgent.codex.includes('$project-skill'), byAgent.codex.join(' '));
+    assert.ok(byAgent.codex.includes('/prompts:draftpr'), byAgent.codex.join(' '));
+    assert.ok(byAgent.copilot.includes('/project-skill') && byAgent.copilot.includes('/review'), byAgent.copilot.join(' '));
+    assert.ok(byAgent.cursor.includes('/project-skill'), byAgent.cursor.join(' '));
+    // global-one sits in ~/.claude/skills and ~/.agents/skills: Cursor sees both, so they are reported as the same name.
+    const cursorGlobal = commands.agents.find((agent) => agent.agent === 'cursor').commands.filter((entry) => entry.command === '/global-one');
+    assert.ok(cursorGlobal.length === 2 && cursorGlobal.every((entry) => entry.sameNameAs.length === 1), JSON.stringify(cursorGlobal));
+    const draft = commands.agents.find((agent) => agent.agent === 'codex').commands.find((entry) => entry.command === '/prompts:draftpr');
+    await state.send({ type: 'openCommandFile', file: draft.file });
+    assert.equal(state.opened.at(-1), draft.file);
+    await state.send({ type: 'copyCommand', command: '$project-skill' });
+    assert.equal(state.clipboard, '$project-skill');
 
     // Remove duplicates: the two global-one copies differ, so nothing is proposed or touched.
     await state.send({ type: 'removeDuplicates' });

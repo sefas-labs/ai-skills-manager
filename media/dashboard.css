@@ -515,6 +515,7 @@ details.merges[open] > summary { margin-bottom: 8px; }
 .btn.icon-only.active { color: var(--vscode-textLink-foreground); }
 /* commands */
 .commands .intro { margin: 0 0 10px; }
+.commands .agent-picker { margin-bottom: 10px; flex-wrap: wrap; }
 .cmd-list { display: flex; flex-direction: column; gap: 14px; margin-bottom: 8px; }
 .cmd-group { display: flex; flex-direction: column; gap: 6px; }
 .cmd-group h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; font-size: 1em; text-transform: none; letter-spacing: 0; color: var(--vscode-foreground); }

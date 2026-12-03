@@ -1,17 +1,21 @@
 import * as vscode from 'vscode';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { AgentCommand, AgentCommandAgent, AgentCommandFolders, buildAgentCommands } from '../core/agent-commands';
 import { buildSlashCommands, CommandFolder, scanCommandFolders, skillCandidates, SlashCommand, SOURCE_LABEL } from '../core/commands';
 import { tildify } from '../core/paths';
 import { PLUGINS_ROOT_ENV, scanClaudePlugins, SettingsFile } from '../core/plugin-commands';
 import { UserError } from '../core/types';
 import type { DiscoveryResult } from '../core/types';
-import type { ViewCommandsState, ViewSkillNotInClaude, ViewSlashCommand } from '../shared/protocol';
+import type { ViewAgentCommand, ViewAgentCommands, ViewCommandsState, ViewSkillNotInClaude, ViewSlashCommand } from '../shared/protocol';
 import type { SkillsService } from './service';
 
 const CLAUDE_CODE_PROVIDER_ID = 'claude-code';
 export const BUILTIN_COMMANDS_DOCS_URL = 'https://code.claude.com/docs/en/commands';
 const MAX_COPY_LENGTH = 300;
+const OTHER_AGENTS: readonly AgentCommandAgent[] = ['cursor', 'codex', 'copilot'];
+/** `/name`, `$name` or `/prompts:name`: what the Copy button may put on the clipboard. */
+const COPYABLE_PREFIXES = ['/', '$'];
 const STATUS_MESSAGE_MS = 2500;
 
 /** Commands tab on the host side: builds the list of /commands Claude Code offers in the first workspace folder. */
@@ -70,7 +74,9 @@ export class CommandsController {
       issues: command.issues,
     });
 
-    this.openableFiles = new Set([...list.commands, ...list.claudeOnly].flatMap((command) => (command.file ? [command.file] : [])));
+    const agents = await this.otherAgents(result, home, workspaceFolder);
+    const agentFiles = agents.flatMap((agent) => [...agent.commands, ...agent.notTypeable]);
+    this.openableFiles = new Set([...list.commands, ...list.claudeOnly, ...agentFiles].flatMap((command) => (command.file ? [command.file] : [])));
     const runnableByPlugin = new Map<string, number>();
     for (const command of list.commands) {
       if (command.plugin && !command.shadowedBy) runnableByPlugin.set(command.plugin, (runnableByPlugin.get(command.plugin) ?? 0) + 1);
@@ -92,7 +98,61 @@ export class CommandsController {
       issues: pluginScan.issues,
       claudeScanned: result?.providers.some((provider) => provider.id === CLAUDE_CODE_PROVIDER_ID) ?? false,
       folders: { personalCommands: tildify(personalCommands, home), plugins: tildify(pluginsRoot, home) },
+      agents,
     };
+  }
+
+  /** Cursor, Codex and Copilot: their skills plus their command or prompt files. */
+  private async otherAgents(result: DiscoveryResult | undefined, home: string, workspaceFolder: string | undefined): Promise<ViewAgentCommands[]> {
+    const input = this.service.customizationInput(this.service.discoveryContext());
+    const codexHome = input.codexHome || path.join(home, '.codex');
+    const folders: AgentCommandFolders = {
+      cursorCommands: [
+        ...(workspaceFolder ? [{ dir: path.join(workspaceFolder, '.cursor', 'commands'), scope: 'project' as const }] : []),
+        { dir: path.join(home, '.cursor', 'commands'), scope: 'user' },
+      ],
+      copilotPrompts: [
+        ...(workspaceFolder ? [{ dir: path.join(workspaceFolder, '.github', 'prompts'), scope: 'project' as const }] : []),
+        // ⚠️ The VS Code profile's prompts folder: where "Chat: New Prompt File" saves user prompts (same as the Config tab).
+        ...(input.vscodeUserDir ? [{ dir: path.join(input.vscodeUserDir, 'prompts'), scope: 'user' as const }] : []),
+      ],
+      codexPrompts: [{ dir: path.join(codexHome, 'prompts'), scope: 'user' }],
+    };
+    const shorten = (file: string | undefined) => (file ? tildify(file, home) : undefined);
+    const foldersByAgent: Record<AgentCommandAgent, AgentCommandFolders[keyof AgentCommandFolders]> = {
+      cursor: folders.cursorCommands,
+      copilot: folders.copilotPrompts,
+      codex: folders.codexPrompts,
+    };
+    const describe = (entry: AgentCommand) => shorten(entry.file) ?? entry.name;
+    const scannedIds = new Set(result?.providers.map((provider) => provider.id) ?? []);
+    const toView = (entry: AgentCommand): ViewAgentCommand => ({
+      command: entry.command,
+      source: entry.source,
+      scope: entry.scope,
+      description: entry.description,
+      argumentHint: entry.argumentHint,
+      modelInvocable: entry.modelInvocable,
+      deprecated: entry.deprecated,
+      file: entry.file,
+      displayFile: shorten(entry.file),
+      skillId: entry.skillId,
+      sameNameAs: entry.sameNameAs,
+      issues: entry.issues,
+    });
+    return Promise.all(
+      OTHER_AGENTS.map(async (agent) => {
+        const list = await buildAgentCommands(agent, result?.skills ?? [], result?.locations ?? [], folders, describe);
+        return {
+          agent,
+          agentName: this.service.providerName(agent),
+          scanned: scannedIds.has(agent),
+          commands: list.commands.map(toView),
+          notTypeable: list.notTypeable.map(toView),
+          folders: foldersByAgent[agent].map((folder) => shorten(folder.dir) ?? folder.dir),
+        };
+      }),
+    );
   }
 
   /** Skills some agent loads but Claude Code doesn't, by name (skipping names Claude Code has from elsewhere). */
@@ -114,7 +174,8 @@ export class CommandsController {
   }
 
   async copy(command: string): Promise<void> {
-    if (!command.startsWith('/') || command.length > MAX_COPY_LENGTH) return;
+    const copyable = COPYABLE_PREFIXES.some((prefix) => command.startsWith(prefix));
+    if (!copyable || command.length > MAX_COPY_LENGTH) return;
     await vscode.env.clipboard.writeText(command);
     vscode.window.setStatusBarMessage(`Copied ${command}`, STATUS_MESSAGE_MS);
   }

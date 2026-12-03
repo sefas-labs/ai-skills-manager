@@ -1,9 +1,11 @@
-/* Commands tab: every /command Claude Code offers in this workspace — your
- * skills and command files, enabled plugins and skills synced from claude.ai.
- * The host builds the list with Claude Code's naming rules (src/core/commands.ts);
- * this view groups and filters it, and offers Copy, Open and Details. */
+/* Commands tab: what you type to run a skill or a saved prompt in each agent.
+ * Claude Code: your skills and command files, enabled plugins and skills synced
+ * from claude.ai, with its naming rules (src/core/commands.ts). Cursor, Codex and
+ * Copilot: their skills and command or prompt files (src/core/agent-commands.ts).
+ * This view groups and filters the lists, and offers Copy, Open and Details. */
+import type { AgentCommandAgent } from '../core/agent-commands';
 import type { CommandSource } from '../core/commands';
-import type { ViewCommandPlugin, ViewCommandsState, ViewSlashCommand, WebviewToHost } from '../shared/protocol';
+import type { ViewAgentCommand, ViewAgentCommands, ViewCommandPlugin, ViewCommandsState, ViewSlashCommand, WebviewToHost } from '../shared/protocol';
 import { button, chip, h, sevIcon } from './dom';
 import { issueList } from './skillDetail';
 
@@ -20,11 +22,16 @@ const FILTER_LABEL: Record<CommandFilter, string> = { all: 'All', yours: 'Yours'
 const COMMAND_FILE_SOURCES: ReadonlySet<CommandSource> = new Set(['personal-command', 'project-command', 'plugin-command']);
 const COPIED_FEEDBACK_MS = 1500;
 
+type CommandsAgent = 'claude-code' | AgentCommandAgent;
+const AGENT_ORDER: readonly CommandsAgent[] = ['claude-code', 'cursor', 'codex', 'copilot'];
+const CLAUDE_CODE_NAME = 'Claude Code';
+
 const view = {
   state: null as ViewCommandsState | null,
   requested: false,
   query: '',
   filter: 'all' as CommandFilter,
+  agent: 'claude-code' as CommandsAgent,
 };
 
 // ---------- messages from the host ----------
@@ -41,9 +48,18 @@ export function refreshCommands(host: CommandsTabHost): void {
   host.send({ type: 'getCommands' });
 }
 
-/** Commands listed (the same number as the All filter), once the list has loaded. */
+function agentList(state: ViewCommandsState, agent: CommandsAgent): ViewAgentCommands | undefined {
+  return state.agents?.find((candidate) => candidate.agent === agent);
+}
+
+function countFor(state: ViewCommandsState, agent: CommandsAgent): number {
+  if (agent === 'claude-code') return state.commands.length;
+  return agentList(state, agent)?.commands.length ?? 0;
+}
+
+/** Commands listed for the chosen agent (Claude Code: the same number as the All filter), once loaded. */
 export function commandCount(): number | undefined {
-  return view.state?.commands.length;
+  return view.state ? countFor(view.state, view.agent) : undefined;
 }
 
 // ---------- helpers ----------
@@ -109,6 +125,10 @@ export function commandsView(host: CommandsTabHost): Node {
     refreshCommands(host);
     return h('div', { class: 'empty' }, h('p', null, 'Reading your commands…'));
   }
+  if (view.agent !== 'claude-code') {
+    const list = agentList(state, view.agent);
+    if (list) return h('div', { class: 'commands' }, agentPicker(host, state), agentCommandsView(host, list));
+  }
   const listEl = h('div', { class: 'cmd-list' });
   const fillList = () => listEl.replaceChildren(...commandGroups(host, state));
   fillList();
@@ -116,6 +136,7 @@ export function commandsView(host: CommandsTabHost): Node {
   return h(
     'div',
     { class: 'commands' },
+    agentPicker(host, state),
     h(
       'p',
       { class: 'muted intro' },
@@ -194,17 +215,7 @@ function commandGroups(host: CommandsTabHost, state: ViewCommandsState): Node[] 
 }
 
 function commandRow(host: CommandsTabHost, command: ViewSlashCommand): HTMLElement {
-  const copyButton = button(
-    'Copy',
-    () => {
-      host.send({ type: 'copyCommand', command: command.command });
-      copyButton.textContent = 'Copied';
-      window.setTimeout(() => {
-        copyButton.textContent = 'Copy';
-      }, COPIED_FEEDBACK_MS);
-    },
-    { kind: 'link', title: `Copy ${command.command}` },
-  );
+  const copyButton = copyButtonFor(host, command.command);
   const file = command.file;
   const skillId = command.skillId;
   const severity = worstSeverity(command);
@@ -321,6 +332,185 @@ function notListedCard(host: CommandsTabHost): HTMLElement {
       h('li', null, 'Built-in commands and bundled skills (/help, /compact, /init…). ', docsLink(host, 'See the list')),
       h('li', null, 'Prompts from MCP servers (/mcp__<server>__<prompt>).'),
       h('li', null, 'Skills and plugins your organization manages (enterprise folder, managed settings).'),
+    ),
+  );
+}
+
+// ---------- other agents ----------
+
+function agentName(state: ViewCommandsState, agent: CommandsAgent): string {
+  if (agent === 'claude-code') return CLAUDE_CODE_NAME;
+  return agentList(state, agent)?.agentName ?? agent;
+}
+
+function agentPicker(host: CommandsTabHost, state: ViewCommandsState): HTMLElement {
+  const available = AGENT_ORDER.filter((agent) => agent === 'claude-code' || agentList(state, agent));
+  return h(
+    'div',
+    { class: 'segmented agent-picker', role: 'group', 'aria-label': 'Agent' },
+    ...available.map((agent) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: view.agent === agent ? 'seg active' : 'seg',
+          'aria-pressed': view.agent === agent ? 'true' : 'false',
+          onClick: () => {
+            view.agent = agent;
+            view.query = '';
+            host.render();
+          },
+        },
+        `${agentName(state, agent)} (${countFor(state, agent)})`,
+      ),
+    ),
+  );
+}
+
+const AGENT_INTRO: Record<AgentCommandAgent, string> = {
+  cursor: 'What you can type after / in Cursor’s chat: the skills Cursor loads, and command files (the older format; /migrate-to-skills converts them).',
+  codex: 'In Codex you mention a skill with $name, or pick one with /skills. Custom prompts run as /prompts:name; Codex has deprecated them in favour of skills.',
+  copilot: 'What you can type after / in Copilot Chat in VS Code: skills and prompt files. Prompt files run only in Local sessions.',
+};
+
+const AGENT_FILES_TITLE: Record<AgentCommandAgent, string> = {
+  cursor: 'Command files',
+  codex: 'Custom prompts',
+  copilot: 'Prompt files',
+};
+
+const SCOPE_TITLE: Record<ViewAgentCommand['scope'], string> = { project: 'Project', user: 'Yours', admin: 'Managed' };
+
+function agentCommandsView(host: CommandsTabHost, list: ViewAgentCommands): Node {
+  const listEl = h('div', { class: 'cmd-list' });
+  const fillList = () => listEl.replaceChildren(...agentGroups(host, list));
+  fillList();
+  return h(
+    'div',
+    null,
+    h('p', { class: 'muted intro' }, AGENT_INTRO[list.agent]),
+    list.scanned ? null : h('div', { class: 'banner warn' }, `${list.agentName} is left out of skillsManager.providers, so its skills are not listed.`),
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('input', {
+        type: 'search',
+        class: 'search',
+        placeholder: 'Search commands and descriptions',
+        value: view.query,
+        'aria-label': 'Search commands',
+        onInput: (event: Event) => {
+          view.query = (event.target as HTMLInputElement).value;
+          fillList();
+        },
+      }),
+    ),
+    listEl,
+    h('div', { class: 'cards setup' }, foldersCard(list), notTypeableCard(host, list)),
+  );
+}
+
+function matchesAgentQuery(command: ViewAgentCommand, words: string[]): boolean {
+  const haystack = [command.command, command.description ?? '', command.argumentHint ?? ''].join(' ').toLowerCase();
+  return words.every((word) => haystack.includes(word));
+}
+
+function agentGroups(host: CommandsTabHost, list: ViewAgentCommands): Node[] {
+  const words = view.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const visible = list.commands.filter((command) => matchesAgentQuery(command, words));
+  if (!visible.length) {
+    const message = list.commands.length ? 'No commands match.' : `No skills or ${AGENT_FILES_TITLE[list.agent].toLowerCase()} for ${list.agentName} yet.`;
+    return [h('p', { class: 'muted pad' }, message)];
+  }
+  const groups = new Map<string, { title: string; commands: ViewAgentCommand[] }>();
+  for (const command of visible) {
+    const kind = command.source === 'skill' ? 'Skills' : AGENT_FILES_TITLE[list.agent];
+    const title = `${kind} · ${SCOPE_TITLE[command.scope]}`;
+    const group = groups.get(title) ?? { title, commands: [] };
+    group.commands.push(command);
+    groups.set(title, group);
+  }
+  return [...groups.values()].map((group) =>
+    h(
+      'section',
+      { class: 'cmd-group' },
+      h('h3', null, group.title, h('span', { class: 'chip subtle' }, String(group.commands.length))),
+      ...group.commands.map((command) => agentCommandRow(host, command)),
+    ),
+  );
+}
+
+function copyButtonFor(host: CommandsTabHost, command: string): HTMLButtonElement {
+  const copyButton = button(
+    'Copy',
+    () => {
+      host.send({ type: 'copyCommand', command });
+      copyButton.textContent = 'Copied';
+      window.setTimeout(() => {
+        copyButton.textContent = 'Copy';
+      }, COPIED_FEEDBACK_MS);
+    },
+    { kind: 'link', title: `Copy ${command}` },
+  );
+  return copyButton;
+}
+
+function agentCommandRow(host: CommandsTabHost, command: ViewAgentCommand): HTMLElement {
+  const file = command.file;
+  const skillId = command.skillId;
+  const severity = command.issues.some((issue) => issue.severity === 'error') ? 'error' : undefined;
+  const clashes = command.sameNameAs.length > 0;
+  return h(
+    'div',
+    { class: 'cmd' },
+    h(
+      'div',
+      { class: 'cmd-head' },
+      severity ? sevIcon(severity) : null,
+      h('code', { class: 'cmd-name' }, command.command),
+      command.argumentHint ? h('span', { class: 'cmd-hint' }, command.argumentHint) : null,
+      command.deprecated ? chip('older format', 'subtle', command.deprecated) : null,
+      command.modelInvocable ? null : chip('only you', 'subtle', 'disable-model-invocation: the agent never runs it on its own.'),
+      clashes ? chip('same name', 'warn', 'Another entry has the same command') : null,
+      h(
+        'span',
+        { class: 'cmd-actions' },
+        copyButtonFor(host, command.command),
+        file ? button('Open', () => host.send({ type: 'openCommandFile', file }), { kind: 'link', title: command.displayFile }) : null,
+        skillId ? button('Details', () => host.showSkill(skillId), { kind: 'link', title: 'Show it in the Skills tab' }) : null,
+      ),
+    ),
+    h('div', { class: command.description ? 'desc' : 'desc muted', title: command.description ?? '' }, command.description ?? 'No description'),
+    clashes ? h('div', { class: 'cmd-note warn' }, `Also listed as ${command.command}: ${command.sameNameAs.join(', ')}. The agent’s docs don’t say which one runs.`) : null,
+    command.deprecated ? h('div', { class: 'cmd-note muted' }, command.deprecated) : null,
+    command.issues.length ? issueList(command.issues) : null,
+  );
+}
+
+function foldersCard(list: ViewAgentCommands): HTMLElement {
+  return h(
+    'div',
+    { class: 'card' },
+    h('h3', null, `${AGENT_FILES_TITLE[list.agent]} read from`),
+    list.folders.length ? h('ul', { class: 'plain small mono' }, ...list.folders.map((folder) => h('li', null, folder))) : h('p', { class: 'muted small' }, 'Open a folder to see the project ones.'),
+    list.agent === 'cursor' ? h('p', { class: 'muted small' }, '⚠️ Cursor’s current docs no longer describe these folders; they are the ones it used for commands.') : null,
+  );
+}
+
+function notTypeableCard(host: CommandsTabHost, list: ViewAgentCommands): HTMLElement | null {
+  if (!list.notTypeable.length) return null;
+  return h(
+    'div',
+    { class: 'card' },
+    h('h3', null, `Only ${list.agentName} uses these`),
+    h('p', { class: 'muted small' }, 'Skills with user-invocable: false. The agent loads them when they are relevant; they are not slash commands.'),
+    h(
+      'ul',
+      { class: 'plain' },
+      ...list.notTypeable.map((command) => {
+        const skillId = command.skillId;
+        return h('li', null, h('code', null, command.command.replace(/^[/$]/, '')), ' ', skillId ? button('Details', () => host.showSkill(skillId), { kind: 'link', title: 'Show it in the Skills tab' }) : null);
+      }),
     ),
   );
 }

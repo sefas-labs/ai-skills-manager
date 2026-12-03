@@ -2,6 +2,7 @@
  * Messages between the extension host and the dashboard webview.
  * Only plain JSON crosses this boundary; no tokens or secrets ever do.
  */
+import type { AgentCommandAgent, AgentCommandScope, AgentCommandSource } from '../core/agent-commands';
 import type { CommandSource } from '../core/commands';
 import type { Finding } from '../core/inspector';
 import type { AgentTeamsState, TeamConfig } from '../core/team-config';
@@ -112,6 +113,35 @@ export interface ViewCommandsState {
   /** False when Claude Code is left out of `skillsManager.providers`: its skills aren't scanned. */
   claudeScanned: boolean;
   folders: { personalCommands: string; plugins: string };
+  /** Cursor, Codex and Copilot: what you type to run a skill or a saved prompt. */
+  agents: ViewAgentCommands[];
+}
+
+export interface ViewAgentCommand {
+  command: string;
+  source: AgentCommandSource;
+  scope: AgentCommandScope;
+  description?: string;
+  argumentHint?: string;
+  modelInvocable: boolean;
+  deprecated?: string;
+  file?: string;
+  displayFile?: string;
+  skillId?: string;
+  /** Other entries with the same command, shortened with ~. */
+  sameNameAs: string[];
+  issues: Issue[];
+}
+
+export interface ViewAgentCommands {
+  agent: AgentCommandAgent;
+  agentName: string;
+  /** False when the agent is left out of `skillsManager.providers`: its skills aren't listed. */
+  scanned: boolean;
+  commands: ViewAgentCommand[];
+  notTypeable: ViewAgentCommand[];
+  /** Folders read for command or prompt files, shortened with ~. */
+  folders: string[];
 }
 
 export interface ViewSkill {

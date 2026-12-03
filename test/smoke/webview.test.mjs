@@ -92,6 +92,17 @@ test('commands tab: asks the host for the list, shows it and copies a command', 
       issues: [],
       claudeScanned: true,
       folders: { personalCommands: '~/.claude/commands', plugins: '~/.claude/plugins' },
+      agents: [
+        { agent: 'cursor', agentName: 'Cursor', scanned: true, commands: [], notTypeable: [], folders: ['.cursor/commands'] },
+        {
+          agent: 'codex', agentName: 'Codex', scanned: true, notTypeable: [], folders: ['~/.codex/prompts'],
+          commands: [
+            { command: '$lint', source: 'skill', scope: 'user', modelInvocable: true, sameNameAs: [], issues: [], skillId: 'g2' },
+            { command: '/prompts:draftpr', source: 'custom-prompt', scope: 'user', modelInvocable: true, deprecated: 'Codex custom prompts are deprecated: move it to a skill.', file: '/h/.codex/prompts/draftpr.md', sameNameAs: [], issues: [] },
+          ],
+        },
+        { agent: 'copilot', agentName: 'GitHub Copilot', scanned: false, commands: [], notTypeable: [], folders: [] },
+      ],
     },
   });
   assert.deepEqual(errors(), []);
@@ -99,6 +110,19 @@ test('commands tab: asks the host for the list, shows it and copies a command', 
   assert.match(doc.querySelector('nav.tabs').textContent, /Commands \(2\)/);
   click('Copy', doc.querySelector('.cmd'));
   assert.deepEqual(sent.at(-1), { type: 'copyCommand', command: '/checklist' });
+
+  // Another agent: its own list, intro and folders.
+  assert.deepEqual([...doc.querySelectorAll('.agent-picker .seg')].map((element) => element.textContent), ['Claude Code (2)', 'Cursor (0)', 'Codex (2)', 'GitHub Copilot (0)']);
+  click('Codex (2)');
+  assert.deepEqual([...doc.querySelectorAll('.cmd-name')].map((element) => element.textContent), ['$lint', '/prompts:draftpr']);
+  assert.match(doc.querySelector('.commands .intro').textContent, /\$name/);
+  assert.match(doc.querySelector('nav.tabs').textContent, /Commands \(2\)/);
+  assert.ok(doc.querySelector('.chip[title*="deprecated"]'), 'the custom prompt is marked as the older format');
+  click('Open', doc.querySelectorAll('.cmd')[1]);
+  assert.deepEqual(sent.at(-1), { type: 'openCommandFile', file: '/h/.codex/prompts/draftpr.md' });
+  click('GitHub Copilot (0)');
+  assert.match(doc.querySelector('.banner.warn').textContent, /left out of skillsManager\.providers/);
+  assert.deepEqual(errors(), []);
 });
 
 test('overview: To do lists the conflict and the fix, and buttons post the right actions', () => {
