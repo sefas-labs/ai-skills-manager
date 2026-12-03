@@ -26,6 +26,10 @@ export interface AuditReportInput {
   codexHome?: string;
   copilotHome?: string;
   pluginsRoot?: string;
+  /** Leave Claude Code plugins out (they are per user, not per project). */
+  skipPlugins?: boolean;
+  /** Portable paths for the snapshot (see SnapshotOptions.pathFor). */
+  snapshotPath?: (file: string) => string;
 }
 
 const SKILL_SCAN_CONCURRENCY = 8;
@@ -64,7 +68,8 @@ export async function buildAuditReport(input: AuditReportInput): Promise<AuditRe
   const workspaceFolder = discovery.context.workspaceFolders[0];
   const pluginsRoot = input.pluginsRoot || process.env[PLUGINS_ROOT_ENV] || path.join(homeDir, '.claude', 'plugins');
 
-  const pluginScan = await scanClaudePlugins({ pluginsRoot, settingsFiles: claudeSettingsFiles(homeDir, workspaceFolder), workspaceFolder }).catch(() => ({ plugins: [], issues: [] }));
+  const noPlugins = { plugins: [], issues: [] };
+  const pluginScan = input.skipPlugins ? noPlugins : await scanClaudePlugins({ pluginsRoot, settingsFiles: claudeSettingsFiles(homeDir, workspaceFolder), workspaceFolder }).catch(() => noPlugins);
   const plugins = await Promise.all(pluginScan.plugins.map(inventoryPlugin));
   // Plugin hooks are shown under their plugin, not as loose files.
   const fileHooks = await readHooks({ homeDir, workspaceFolders: discovery.context.workspaceFolders, platform: discovery.context.platform, codexHome: input.codexHome, copilotHome: input.copilotHome });
@@ -74,7 +79,7 @@ export async function buildAuditReport(input: AuditReportInput): Promise<AuditRe
   const skillScans = new Map(scans.filter((entry): entry is readonly [string, SkillScan] => !!entry[1]));
   const findings = auditConfig({ mcp: mcpSources(items), hooks, plugins, skills: discovery.skills, skillScans });
   const contextCost = estimateContextCost(input.agents, discovery.skills, items, await measureFiles(items));
-  const snapshot = buildSnapshot({ skills: discovery.skills, items, hooks: [...hooks, ...pluginHookFiles(plugins)], plugins });
+  const snapshot = buildSnapshot({ skills: discovery.skills, items, hooks: [...hooks, ...pluginHookFiles(plugins)], plugins }, { pathFor: input.snapshotPath });
   return { plugins, hooks, findings, contextCost, snapshot };
 }
 
@@ -95,7 +100,7 @@ export interface ReportFormat {
 /** The findings and the context estimate as Markdown: for an issue, a PR comment or the CLI. */
 export function formatReportMarkdown(report: Pick<AuditReport, 'findings' | 'contextCost'>, format: ReportFormat): string {
   const lines: string[] = ['## AI agent setup review', ''];
-  if (!report.findings.length) lines.push('No findings.', '');
+  if (!report.findings.length) lines.push('No findings.');
   for (const finding of report.findings) {
     const agents = finding.agents.map(format.agentName).join(', ');
     lines.push(`- **${SEVERITY_LABEL[finding.severity]}** · ${finding.subject} \`${finding.name}\` — ${finding.message}`);

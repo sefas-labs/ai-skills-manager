@@ -30,6 +30,9 @@
     "copilot"
   ],
   "main": "./dist/extension.js",
+  "bin": {
+    "ai-skills-manager": "./dist/cli.js"
+  },
   "activationEvents": [],
   "capabilities": {
     "untrustedWorkspaces": {

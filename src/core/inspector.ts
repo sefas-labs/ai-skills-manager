@@ -43,6 +43,15 @@ interface Rule {
   message: string;
   /** Only check files whose path matches. */
   onlyIn?: RegExp;
+  /** In quotes, the text is usually cited as an example (e.g. "watch out for 'ignore previous instructions'"). */
+  quotedIsExample?: boolean;
+}
+
+/** Opening quotes: straight, curly and guillemets. */
+const OPENING_QUOTE = /["'\u201C\u2018\u00AB`]/;
+
+function isQuoted(text: string, offset: number): boolean {
+  return offset > 0 && OPENING_QUOTE.test(text[offset - 1]);
 }
 
 const RULES: Rule[] = [
@@ -51,6 +60,7 @@ const RULES: Rule[] = [
     severity: 'high',
     code: 'prompt-override',
     message: 'Text that tries to override the agent’s other instructions.',
+    quotedIsExample: true,
   },
   {
     pattern: /\b(do not|don't|never)\s+(tell|inform|mention|reveal|show)\b[^.\n]{0,30}\b(user|human|developer)\b/i,
@@ -166,7 +176,10 @@ export function inspectContent(file: string, bytes: Uint8Array): Finding[] {
     if (rule.onlyIn && !rule.onlyIn.test(file)) continue;
     const match = rule.pattern.exec(text);
     if (!match) continue;
-    findings.push({ severity: rule.severity, code: rule.code, file, line: lineNumberAt(text, match.index), message: rule.message, excerpt: truncate(match[0]) });
+    const quoted = rule.quotedIsExample && isQuoted(text, match.index);
+    const severity = quoted ? 'info' : rule.severity;
+    const message = quoted ? `${rule.message} It is in quotes: most likely an example of what to watch out for.` : rule.message;
+    findings.push({ severity, code: rule.code, file, line: lineNumberAt(text, match.index), message, excerpt: truncate(match[0]) });
   }
   return findings;
 }

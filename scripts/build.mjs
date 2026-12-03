@@ -3,9 +3,10 @@
 //   node scripts/build.mjs --production  minified, no sourcemaps
 //   node scripts/build.mjs --watch
 import * as esbuild from 'esbuild';
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 
 const production = process.argv.includes('--production');
+const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const watch = process.argv.includes('--watch');
 
 // Same id in both bundles: the dashboard warns when it runs against an extension
@@ -32,6 +33,17 @@ const configs = [
     external: ['vscode'],
   },
   {
+    // Command line (ai-skills-manager check / snapshot): plain Node, no vscode.
+    ...common,
+    entryPoints: ['src/cli.ts'],
+    outfile: 'dist/cli.js',
+    platform: 'node',
+    format: 'cjs',
+    target: 'node18',
+    banner: { js: '#!/usr/bin/env node' },
+    define: { ...common.define, __VERSION__: JSON.stringify(packageVersion) },
+  },
+  {
     ...common,
     entryPoints: ['src/webview/main.ts'],
     outfile: 'dist/webview.js',
@@ -56,4 +68,6 @@ if (watch) {
   console.log('[build] watching…');
 } else {
   await Promise.all(configs.map((c) => esbuild.build(c)));
+  // npm links `bin` itself; this lets `node dist/cli.js` and `./dist/cli.js` both work from a checkout.
+  chmodSync('dist/cli.js', 0o755);
 }

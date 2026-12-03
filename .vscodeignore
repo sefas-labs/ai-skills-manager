@@ -5,6 +5,7 @@
 !LICENSE
 !dist/extension.js
 !dist/webview.js
+!dist/cli.js
 !dist/codicons/codicon.css
 !dist/codicons/codicon.ttf
 !media/dashboard.css

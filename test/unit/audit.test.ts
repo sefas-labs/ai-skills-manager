@@ -171,7 +171,7 @@ test('snapshot: added, removed and changed entries; MCP local scope kept apart',
     { kind: 'mcp', path: '/h/.claude.json', scope: 'user', agents: ['claude-code'], title: '.claude.json', servers: [{ name: 'a', transport: 'stdio', command, envKeys: [], headerKeys: [], enabled: true }] },
     { kind: 'mcp', path: '/h/.claude.json', scope: 'local', agents: ['claude-code'], title: '.claude.json', note: 'Local scope', servers: [{ name: 'a', transport: 'stdio', command, envKeys: [], headerKeys: [], enabled: true }] },
   ];
-  const before = buildSnapshot({ skills: [skill('old')], items: items('run-a'), hooks: [], plugins: [] }, '2026-12-01T00:00:00Z');
+  const before = buildSnapshot({ skills: [skill('old')], items: items('run-a'), hooks: [], plugins: [] }, { takenAt: '2026-12-01T00:00:00Z' });
   assert.equal(before.entries.length, 3);
   const now = buildSnapshot(
     { skills: [skill('new')], items: items('run-b'), hooks: [{ path: '/w/.cursor/hooks.json', scope: 'project', agents: ['cursor'], hooks: [{ event: 'stop', type: 'command', command: 'x' }] }], plugins: [plugin()] },
@@ -183,9 +183,16 @@ test('snapshot: added, removed and changed entries; MCP local scope kept apart',
 });
 
 test('parseSnapshot: round trip, and rejects other versions or junk entries', () => {
-  const snapshot = buildSnapshot({ skills: [skill('a')], items: [], hooks: [], plugins: [] }, '2026-12-01T00:00:00Z');
+  const snapshot = buildSnapshot({ skills: [skill('a')], items: [], hooks: [], plugins: [] }, { takenAt: '2026-12-01T00:00:00Z' });
   assert.deepEqual(parseSnapshot(JSON.stringify(snapshot)), snapshot);
   assert.equal(parseSnapshot(JSON.stringify({ ...snapshot, version: 2 })), undefined);
   assert.equal(parseSnapshot('{'), undefined);
   assert.deepEqual(parseSnapshot(JSON.stringify({ ...snapshot, entries: [{ key: 1 }, ...snapshot.entries] }))?.entries.length, 1);
+});
+
+test('snapshot with portable paths: the same keys on another machine and filesystem', () => {
+  const onMac = buildSnapshot({ skills: [skill('Lint', { dir: '/Users/me/repo/.claude/skills/Lint' })], items: [], hooks: [], plugins: [] }, { pathFor: (file) => file.replace('/Users/me/repo', '<project>') });
+  const onCi = buildSnapshot({ skills: [skill('Lint', { dir: '/home/runner/work/repo/.claude/skills/Lint' })], items: [], hooks: [], plugins: [] }, { pathFor: (file) => file.replace('/home/runner/work/repo', '<project>') });
+  assert.deepEqual(onMac.entries.map((entry) => entry.key), ['skill:<project>/.claude/skills/Lint']);
+  assert.deepEqual(diffSnapshots(onMac, onCi), { added: [], removed: [], changed: [] });
 });
