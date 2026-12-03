@@ -2,6 +2,7 @@
 // $SKILLS_E2E_OUT; checks fail the run but every probe is still reported.
 const vscode = require('vscode');
 const fs = require('node:fs');
+const path = require('node:path');
 const https = require('node:https');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -65,6 +66,30 @@ exports.run = async function run() {
       for (const sc of api.tree.getChildren()) for (const l of api.tree.getChildren(sc)) for (const n of api.tree.getChildren(l)) if (n.kind === 'skill' && n.skill.name === 'pdf-stale') return api.tree.getTreeItem(n);
     })();
     check('tree marks the skill with an update', staleItem && /\+update$/.test(staleItem.contextValue) && /update available/.test(staleItem.description), staleItem && staleItem.description);
+
+    // Remove duplicates. The test answers the dialog, and only when no change is
+    // in the real home folder (paths there are shown as ~/…).
+    const ws = process.env.SKILLS_E2E_WORKSPACE;
+    const { showWarningMessage, showInformationMessage } = vscode.window;
+    let dialog;
+    vscode.window.showWarningMessage = async (message, options, ...items) => {
+      dialog = { message, detail: options && options.detail, items };
+      return dialog.detail && !dialog.detail.includes('~') ? items[0] : undefined;
+    };
+    vscode.window.showInformationMessage = async () => undefined;
+    try {
+      await vscode.commands.executeCommand('skillsManager.removeDuplicates');
+    } finally {
+      vscode.window.showWarningMessage = showWarningMessage;
+      vscode.window.showInformationMessage = showInformationMessage;
+    }
+    check('remove duplicates: dialog lists the copy in .agents/skills', dialog && /dup-skill/.test(dialog.detail) && dialog.detail.includes(path.join(ws, '.agents/skills/dup-skill')), dialog);
+    const dupLink = path.join(ws, '.agents/skills/dup-skill');
+    const linked = fs.lstatSync(dupLink).isSymbolicLink() && fs.realpathSync(dupLink) === fs.realpathSync(path.join(ws, '.claude/skills/dup-skill'));
+    check('remove duplicates: .agents copy is now a link to the .claude one', linked);
+    const dupAfter = api.service.current.skills.filter((s) => s.name === 'dup-skill');
+    check('remove duplicates: Codex and Claude Code still load it', ['codex', 'claude-code'].every((p) => dupAfter.some((s) => s.visibleTo.includes(p))), dupAfter.map((s) => s.visibleTo));
+    check('remove duplicates: no agent reports it as a duplicate', !api.service.current.providers.some((p) => p.duplicateNames.includes('dup-skill')));
 
     const ghAuth = vscode.extensions.getExtension('vscode.github-authentication');
     report.githubAuthExtension = !!ghAuth;

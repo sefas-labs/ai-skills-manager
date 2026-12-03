@@ -41,6 +41,12 @@ fs.writeFileSync(
   '---\nname: e2e-skill\ndescription: Workspace skill used by the end-to-end test.\n---\nBody.\n',
 );
 
+// The same skill, byte for byte, in .claude/skills and .agents/skills: "Remove duplicates" target.
+for (const dir of ['.claude/skills', '.agents/skills']) {
+  fs.mkdirSync(path.join(workspace, dir, 'dup-skill'), { recursive: true });
+  fs.writeFileSync(path.join(workspace, dir, 'dup-skill/SKILL.md'), '---\nname: dup-skill\ndescription: Duplicated on purpose.\n---\nBody.\n');
+}
+
 // Two skills with `gh skill` provenance pointing at the real anthropics/skills
 // repo: one at the current tree SHA of skills/pdf, one at a made-up old one.
 const ghSkill = (name, treeSha) => {

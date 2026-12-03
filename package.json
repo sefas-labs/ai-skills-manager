@@ -2,9 +2,17 @@
   "name": "ai-skills-manager",
   "displayName": "AI Skills Manager",
   "description": "See which AI agents (Claude Code, Cursor, Codex, Copilot) actually load each Agent Skill, catch conflicts and invalid skills, and install skills from GitHub with a security review.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "pietrosanjines",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sefas-labs/ai-skills-manager.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sefas-labs/ai-skills-manager/issues"
+  },
+  "homepage": "https://github.com/sefas-labs/ai-skills-manager#readme",
   "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.90.0"
@@ -347,8 +355,11 @@
     "test": "node -e \"require('fs').rmSync('out-test',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node scripts/run-tests.mjs out-test/test .test.js",
     "test:smoke": "node scripts/build.mjs && node scripts/run-tests.mjs test/smoke .test.mjs",
     "test:all": "npm run test && npm run test:smoke",
-    "package": "vsce package --no-dependencies --allow-missing-repository",
+    "package": "vsce package --no-dependencies",
     "package:offline": "node scripts/build.mjs --production && node scripts/package-vsix.mjs",
+    "screenshots": "node scripts/build.mjs && node scripts/screenshots.mjs",
+    "publish:marketplace": "vsce publish --no-dependencies",
+    "publish:openvsx": "npm run package && npx --yes ovsx publish ai-skills-manager-$npm_package_version.vsix",
     "vscode:prepublish": "node scripts/build.mjs --production",
     "test:e2e": "node scripts/build.mjs && node test/e2e/run.mjs"
   },

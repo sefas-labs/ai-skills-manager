@@ -4,9 +4,9 @@
 
 Claude Code, Cursor, Codex and GitHub Copilot read skills (`SKILL.md`) from overlapping folders, but no single folder reaches all four. This extension shows the whole picture in one place.
 
-Screenshots are in `docs/images/`.
+![Overview: which agent loads which folder, duplicates and problems](docs/images/overview-dark.png)
 
-## What it does (v0.2)
+## What it does
 
 - **Multi-agent inventory:** scans the global and workspace folders that each agent reads according to its official documentation, plus any extra folders you configure.
   - **Monorepos:** also scans parent folders up to the repository root (Claude Code, Codex) and nested skills folders (Claude Code, Cursor).
@@ -28,9 +28,28 @@ Screenshots are in `docs/images/`.
 - **Provenance:** records the repository, ref, commit and tree SHA of everything it installs. It also reads the provenance that `gh skill install` writes into `SKILL.md`.
 - **Updates:** *Check for Updates* compares the installed tree SHA with the remote one (2 API calls per repository and branch). *Update…* first shows the added, modified and removed files, your local edits and the security review, then replaces the folder and keeps a backup.
 - **Copy or move** between folders (global ↔ workspace, `.claude/skills` ↔ `.agents/skills`): before writing, shows which agents gain and lose the skill.
+- **Remove duplicates:** fixes skills that one agent loads twice. See [Duplicates](#duplicates).
 - **Team builder (Claude Code):** a **Team** tab to assemble your workflow visually (an architect, a principal developer, QA, reviewers…) and the `/team` skill that runs it. See [Team builder](#team-builder-claude-code).
 - **Slash commands (Claude Code):** a **Commands** tab lists every `/command` you can type in Claude Code in this workspace: your skills, `.claude/commands` files, enabled plugins and skills synced from claude.ai. When two share a name, it shows which one wins. See [Slash commands](#slash-commands-claude-code).
 - Side bar, dashboard, light/dark/high-contrast themes, Workspace Trust.
+
+![Skills tab: every skill, which agents load it, and its checks](docs/images/skills-dark.png)
+
+## Duplicates
+
+When the same skill sits in two folders that one agent reads (say `.claude/skills/lint` and `.agents/skills/lint`, both read by Cursor and Copilot), that agent sees it twice. **Remove duplicates…** (on the Overview when there are duplicates, or *AI Skills: Remove Duplicate Skills…*) fixes it without taking the skill away from any agent:
+
+| Case | What happens |
+|---|---|
+| Identical copies, and the kept one reaches every agent the other did (e.g. project `.claude/skills/x` and your `~/.claude/skills/x`) | The extra copy is moved to the backup folder |
+| Identical copies read by different agents (e.g. `.claude/skills` and `.agents/skills`: only Codex reads the second) | The extra copy is replaced with a relative link to the kept one: every agent keeps it, none sees it twice |
+| Copies with different content | Not touched: compare them and keep one by hand |
+| No safe fix (e.g. project `.agents/skills/x` vs `~/.claude/skills/x`: Codex doesn't read the global one) | Not touched; the dialog says which agent would lose it |
+
+- "Identical" means the same files byte for byte, including the execute bit; `.DS_Store` is ignored. Skills folders that are links to each other are recognized as one folder, not as duplicates.
+- A dialog lists every change before anything is written. Each copy is checked again right before it's changed, and one edited in the meantime is left alone.
+- Removing a project copy in favour of your global one is flagged: if the project folder is committed, teammates lose it on their next pull.
+- Read-only, synced (claude.ai), parent-folder and nested skills are never changed.
 
 ## Security model
 
@@ -95,6 +114,8 @@ In Claude Code:
 - **Subagents mode** (default): each role is a subagent that reports back to the lead.
 - **Agent-team mode** (`"mode": "agent-team"` or `--live`): each role is a teammate you can watch and talk to. It needs `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, costs more tokens, and Claude Code's docs recommend subagents for sequential work.
 
+![Team tab: one column per phase, one card per role](docs/images/team-dark.png)
+
 The `team.json` format is documented in [templates/team/skill/team-format.md](templates/team/skill/team-format.md).
 
 ## Slash commands (Claude Code)
@@ -118,6 +139,8 @@ The **Commands** tab (*AI Skills: Open Slash Commands*) lists what you can type 
   - MCP prompts;
   - anything enabled only through managed settings.
 
+![Commands tab: everything you can type after / in Claude Code](docs/images/commands-dark.png)
+
 ## Development
 
 Requirements: Node 18+ and VS Code 1.90+.
@@ -125,11 +148,12 @@ Requirements: Node 18+ and VS Code 1.90+.
 ```bash
 npm install
 npm run build        # esbuild → dist/
-npm test             # 96 unit + integration tests (Node test runner, simulated GitHub)
+npm test             # unit + integration tests (Node test runner, simulated GitHub)
 npm run test:smoke   # loads dist/extension.js against a simulated vscode API
 npm run test:e2e     # runs the extension inside real VS Code (temporary profile, local proxy, real GitHub)
 node test/e2e/run.mjs /Applications/Cursor.app/Contents/MacOS/Cursor   # same, in Cursor
 npm run typecheck    # tsc with @types/vscode
+npm run screenshots  # regenerates docs/images/ from demo data (headless Chrome)
 ```
 
 ### Run in VS Code
@@ -146,18 +170,29 @@ npm run typecheck    # tsc with @types/vscode
 
 ```bash
 npm run build -- --production
-npm run package             # official: @vscode/vsce → ai-skills-manager-0.2.0.vsix
+npm run package             # official: @vscode/vsce → ai-skills-manager-<version>.vsix
 # without npm/vsce access:
 npm run package:offline     # dependency-free packager (scripts/package-vsix.mjs)
 ```
 
-Install: `code --install-extension ai-skills-manager-0.2.0.vsix`, or **Extensions: Install from VSIX…** in the command palette.
+Install: `code --install-extension ai-skills-manager-<version>.vsix`, or **Extensions: Install from VSIX…** in the command palette.
 
-Publishing to the Marketplace requires `vsce publish` with a real publisher (change `publisher` in `package.json`). For Open VSX (which Cursor uses): `npx ovsx publish ai-skills-manager-0.2.0.vsix -p <token>`.
+### Publish
+
+VS Code installs from the Visual Studio Marketplace; Cursor and other VS Code forks install from [Open VSX](https://open-vsx.org). Publish to both.
+
+1. **Marketplace (once):** create the publisher named in `package.json` (`publisher`) at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage), create an Azure DevOps personal access token with the *Marketplace → Manage* scope, then `npx vsce login <publisher>`.
+2. **Open VSX (once):** sign in at [open-vsx.org](https://open-vsx.org) with GitHub, sign the publisher agreement, create an access token, and create the namespace: `npx ovsx create-namespace <publisher> -p <token>`.
+3. **Each release:** set the version in `package.json` and the date in `CHANGELOG.md`, make sure CI is green, then:
+   ```bash
+   npm run publish:marketplace
+   OVSX_PAT=<token> npm run publish:openvsx
+   git tag v<version> && git push --tags
+   ```
 
 ### Test in Cursor
 
-1. Install the VSIX: command palette → **Extensions: Install from VSIX…**, or `cursor --install-extension ai-skills-manager-0.2.0.vsix`.
+1. Install the VSIX: command palette → **Extensions: Install from VSIX…**, or `cursor --install-extension ai-skills-manager-<version>.vsix`.
 2. Checklist:
    - [ ] The **AI Skills** icon appears in the side bar.
    - [ ] The matrix shows `~/.cursor/skills`, `~/.agents/skills`, `~/.claude/skills` and `~/.codex/skills` as read by Cursor.
@@ -165,7 +200,7 @@ Publishing to the Marketplace requires `vsce publish` with a real publisher (cha
    - [x] Cursor 3.25.9 provides the `github` auth provider (verified with `test:e2e`). Without signing in, the extension keeps working (limit of 60 requests/hour).
    - [ ] Remove the skill and check that Cursor no longer sees it.
 
-## Known limitations (v0.2)
+## Known limitations
 
 - The skill inventory doesn't include:
   - skills from plugins (Claude/Cursor). The Commands tab does list Claude Code plugins, read-only;
@@ -177,7 +212,7 @@ Publishing to the Marketplace requires `vsce publish` with a real publisher (cha
   - doesn't walk sub-folders of a plugin's `commands/`, since Claude Code's docs don't say how they are named.
 - Cursor walks each skills folder recursively (`skills/<group>/<skill>/SKILL.md`); this extension only reads the first level.
 - GitHub only (no GitLab or Bitbucket). In huge repositories the file tree may come back truncated.
-- The install, update, copy/move and uninstall dialogs have no automated test in the real editor (they need clicks): see *Pendiente de prueba manual* in `docs/ANALISIS.md`.
+- The install, update, copy/move and uninstall dialogs have no automated test in the real editor (they need clicks): see *Pendiente de prueba manual* in `docs/ANALISIS.md`. *Remove duplicates* is covered by `test:e2e` with the dialog answered by the test.
 - The proxy was verified with `http.proxy` in VS Code 1.140 and Cursor 3.25.9 (based on VS Code 1.128). In older VS Code versions, `fetch` may not honor it.
 - No enable/disable yet, and no management of MCP servers or rules. Agents are only read and installed for the team builder (Claude Code): see the roadmap in `docs/ANALISIS.md`.
 - Team builder: the `/team` run itself is Claude following the skill's instructions; the extension can't test it. The Team tab uses the first workspace folder, doesn't list plugin agents (type `plugin:agent` by hand), and doesn't see `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` when it's set in a shell or in managed settings.
@@ -186,4 +221,4 @@ Full market, product and architecture analysis (in Spanish): `docs/ANALISIS.md`.
 
 ## License
 
-MIT
+[MIT](LICENSE)

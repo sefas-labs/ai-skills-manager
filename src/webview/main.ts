@@ -217,7 +217,6 @@ function overview(): Node {
     { class: 'overview' },
     h('div', { class: 'stats' }, stat(s.skills.length, 'skills found'), stat(ws, 'in this workspace'), stat(gl, 'global / admin'), stat(withProblems, 'with problems', withProblems ? 'warn' : '', withProblems ? goProblems : undefined), stat(dupes, 'duplicate names', dupes ? 'warn' : '')),
     h('section', { class: 'panel' }, h('h2', null, 'Which agent loads which folder'), h('p', { class: 'muted small' }, 'Based on each provider’s official documentation. A skill is available to an agent only if it sits in a folder that agent reads.'), h('div', { class: 'scroll-x' }, matrix)),
-    h('h2', null, 'Agents'),
     dupes
       ? h(
           'section',
@@ -227,6 +226,7 @@ function overview(): Node {
           button(busy.has('dedupe') ? 'Working…' : 'Remove duplicates…', () => send({ type: 'removeDuplicates' }), { disabled: busy.has('dedupe') }),
         )
       : null,
+    h('h2', null, 'Agents'),
     providerCards,
     problemSkills.length
       ? h(

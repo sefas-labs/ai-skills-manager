@@ -9,79 +9,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeFakeVscode } from '../helpers/fakeVscode.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
-function makeFakeVscode(state) {
-  class EventEmitter {
-    constructor() { this.listeners = []; this.event = (fn) => { this.listeners.push(fn); return { dispose() {} }; }; }
-    fire(v) { for (const l of this.listeners) l(v); }
-    dispose() {}
-  }
-  const noopEvent = () => ({ dispose() {} });
-  class Uri {
-    constructor(p) { this.fsPath = p; this.scheme = 'file'; this.path = p; }
-    static file(p) { return new Uri(p); }
-    static parse(s) { return new Uri(s); }
-    static joinPath(base, ...segs) { return new Uri(path.join(base.fsPath, ...segs)); }
-    toString() { return 'file://' + this.fsPath; }
-  }
-  class TreeItem { constructor(label, state) { this.label = label; this.collapsibleState = state; } }
-  class MarkdownString { constructor() { this.value = ''; } appendMarkdown(s) { this.value += s; return this; } appendText(s) { this.value += s; return this; } }
-  const panelMessages = [];
-  let receive;
-  return {
-    EventEmitter, Uri, TreeItem, MarkdownString,
-    RelativePattern: class { constructor(b, p) { this.base = b; this.pattern = p; } },
-    ThemeIcon: class { constructor(id) { this.id = id; } },
-    ThemeColor: class { constructor(id) { this.id = id; } },
-    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
-    ViewColumn: { Active: -1 },
-    ProgressLocation: { Notification: 15 },
-    workspace: {
-      workspaceFolders: [{ uri: Uri.file(state.workspace), name: 'project', index: 0 }],
-      isTrusted: true,
-      onDidChangeWorkspaceFolders: noopEvent,
-      onDidGrantWorkspaceTrust: noopEvent,
-      onDidChangeConfiguration: noopEvent,
-      getConfiguration: () => ({ get: (_k, d) => d }),
-      createFileSystemWatcher: () => ({ onDidCreate: noopEvent, onDidChange: noopEvent, onDidDelete: noopEvent, dispose() {} }),
-      fs: { createDirectory: async () => {} },
-    },
-    window: {
-      onDidChangeWindowState: noopEvent,
-      createTreeView: (id, opts) => { state.tree = opts.treeDataProvider; state.view = { id, dispose() {} }; return state.view; },
-      showInputBox: async () => undefined,
-      showTextDocument: async (uri) => { state.opened.push(uri.fsPath); },
-      showInformationMessage: async (...a) => { state.messages.push(a[0]); return undefined; },
-      showWarningMessage: async (...a) => { state.messages.push(a[0]); return undefined; },
-      showErrorMessage: async (...a) => { state.messages.push(a[0]); return undefined; },
-      setStatusBarMessage: () => ({ dispose() {} }),
-      createWebviewPanel: () => {
-        const panel = {
-          webview: {
-            html: '', cspSource: 'vscode-resource:',
-            asWebviewUri: (u) => u,
-            postMessage: async (m) => { panelMessages.push(m); return true; },
-            onDidReceiveMessage: (fn) => { receive = fn; return { dispose() {} }; },
-          },
-          reveal() {}, onDidDispose: noopEvent, dispose() {},
-        };
-        state.panel = panel;
-        state.panelMessages = panelMessages;
-        state.send = (m) => receive(m);
-        return panel;
-      },
-    },
-    commands: {
-      registerCommand: (id, fn) => { state.commands.set(id, fn); return { dispose() {} }; },
-      executeCommand: async (id, ...args) => { state.executed.push([id, ...args]); },
-    },
-    env: { clipboard: { writeText: async (t) => { state.clipboard = t; } }, openExternal: async () => true },
-    authentication: { getSession: async () => undefined },
-  };
-}
 
 function setupFs() {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'skills-smoke-')));
@@ -247,6 +178,11 @@ test('extension activates, lists skills and answers the dashboard handshake', as
     assert.equal(state.clipboard, '/demo:hello');
     await state.send({ type: 'copyCommand', command: 'not a command' });
     assert.equal(state.clipboard, '/demo:hello');
+
+    // Remove duplicates: the two global-one copies differ, so nothing is proposed or touched.
+    await state.send({ type: 'removeDuplicates' });
+    assert.ok(state.messages.includes('No duplicate can be removed safely.'), state.messages.join(' | '));
+    assert.ok(fs.existsSync(path.join(home, '.agents/skills/global-one/SKILL.md')));
   } finally {
     Module._load = origLoad;
   }
